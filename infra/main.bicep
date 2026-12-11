@@ -60,6 +60,10 @@ param webMinReplicas int = 1
 @minValue(1)
 param apiMinReplicas int = 1
 
+@secure()
+@description('Anthropic API key for the AI report summary. Stored in Key Vault as anthropic-api-key and handed to the API as ANTHROPIC_API_KEY. Empty leaves the feature off: the rest of the app runs and POST /api/reports/explain answers 503.')
+param anthropicApiKey string = ''
+
 var suffix = uniqueString(resourceGroup().id)
 var tags = { environment: environmentName, resourceGroup: resourceGroupName, app: 'soil-nutrient-report' }
 var acrPullRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
@@ -67,6 +71,8 @@ var acrPushRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefiniti
 var keyVaultSecretsUserRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
 var sqlDatabaseName = 'soilreport'
 var sqlSecretName = 'sql-connection'
+var anthropicSecretName = 'anthropic-api-key'
+var anthropicEnabled = !empty(anthropicApiKey)
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: '${baseName}-logs-${suffix}'
@@ -162,7 +168,10 @@ resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
   }
 }
 
-// 0.0.0.0 - 0.0.0.0 is Azure's "allow Azure services" rule, which the Container Apps environment needs.
+// 0.0.0.0 - 0.0.0.0 is Azure's "allow Azure services" rule. It is not open to the internet, but it does admit any Azure
+// tenant's traffic to the public endpoint, so this is a deliberate trade-off: SQL is Entra-only (no SQL logins exist) and the
+// API signs in with a managed identity, so reaching the port is not enough to get in. The rule stays because the deploy runner
+// must reach SQL to apply migrations. Production path: private endpoint, public access off, migrations as a job inside the VNet.
 resource sqlAllowAzure 'Microsoft.Sql/servers/firewallRules@2023-08-01' = {
   parent: sqlServer
   name: 'AllowAzureServices'
@@ -189,6 +198,15 @@ resource sqlConnectionSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   name: sqlSecretName
   properties: {
     value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${sqlDatabaseName};Authentication=Active Directory Managed Identity;User Id=${appIdentity.properties.clientId};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60'
+  }
+}
+
+// Only written when a key is supplied, so a deployment without one still works (the API then answers 503 on explain).
+resource anthropicSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (anthropicEnabled) {
+  parent: keyVault
+  name: anthropicSecretName
+  properties: {
+    value: anthropicApiKey
   }
 }
 
@@ -238,11 +256,13 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = if (deployApps) {
       registries: [
         { server: registry.properties.loginServer, identity: pullIdentity.id }
       ]
-      secrets: [
+      secrets: concat([
         { name: 'appinsights-connection', value: insights.properties.ConnectionString }
         // Key Vault reference, resolved with the app identity. Versionless URI: a rotated secret is picked up by the next revision.
         { name: sqlSecretName, keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${sqlSecretName}', identity: appIdentity.id }
-      ]
+      ], anthropicEnabled ? [
+        { name: anthropicSecretName, keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${anthropicSecretName}', identity: appIdentity.id }
+      ] : [])
     }
     template: {
       revisionSuffix: empty(revisionSuffix) ? null : revisionSuffix
@@ -251,10 +271,12 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = if (deployApps) {
           name: 'api'
           image: apiImage
           resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: [
+          env: concat([
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection' }
             { name: 'ConnectionStrings__SoilReport', secretRef: sqlSecretName }
-          ]
+          ], anthropicEnabled ? [
+            { name: 'ANTHROPIC_API_KEY', secretRef: anthropicSecretName }
+          ] : [])
           probes: [
             { type: 'Liveness', httpGet: { path: '/health', port: 8080 } }
             { type: 'Readiness', httpGet: { path: '/health', port: 8080 } }
@@ -264,7 +286,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = if (deployApps) {
       scale: { minReplicas: apiMinReplicas, maxReplicas: 2 }
     }
   }
-  dependsOn: [acrPull, keyVaultSecretsUser, sqlConnectionSecret, sqlDatabase, sqlAllowAzure]
+  dependsOn: [acrPull, keyVaultSecretsUser, sqlConnectionSecret, anthropicSecret, sqlDatabase, sqlAllowAzure]
 }
 
 // Web: the only public endpoint.

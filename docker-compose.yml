@@ -27,6 +27,8 @@ services:
   api:
     build: ./api
     environment:
+      # Passed through from the host environment, never written here. Unset or empty: the app runs and the AI summary answers 503.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ConnectionStrings__SoilReport: Server=sql,1433;Database=SoilReport;User Id=sa;Password=Dev-only-Passw0rd!;TrustServerCertificate=True;Encrypt=False
     ports:
       - "8081:8080"

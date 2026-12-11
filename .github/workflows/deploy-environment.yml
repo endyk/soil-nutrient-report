@@ -23,6 +23,8 @@ jobs:
     env:
       PARAMS: infra/main.parameters.${{ inputs.environment }}.json
       SHA: ${{ github.sha }}
+      # Optional environment secret. Empty leaves the AI summary off (the API answers 503); the rest of the app is unaffected.
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v7
 
@@ -58,7 +60,7 @@ jobs:
           az deployment group create \
             --resource-group "${{ steps.target.outputs.rg }}" \
             --template-file infra/main.bicep \
-            --parameters "$PARAMS" deployApps=false \
+            --parameters "$PARAMS" deployApps=false anthropicApiKey="$ANTHROPIC_API_KEY" \
             --query 'properties.outputs' --output json > outputs.json
           {
             echo "registry=$(jq -er '.registryName.value' outputs.json)"
@@ -121,7 +123,7 @@ jobs:
           az deployment group create \
             --resource-group "$rg" \
             --template-file infra/main.bicep \
-            --parameters "$PARAMS" deployApps=true revisionSuffix="$suffix" \
+            --parameters "$PARAMS" deployApps=true revisionSuffix="$suffix" anthropicApiKey="$ANTHROPIC_API_KEY" \
               apiImage="$server/soil-api:${SHA}" webImage="$server/soil-web:${SHA}" \
               apiTraffic="$api_traffic" webTraffic="$web_traffic" \
             --query 'properties.outputs.webUrl.value' --output tsv > url.txt
