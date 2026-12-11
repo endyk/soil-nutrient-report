@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Anthropic;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +51,32 @@ else
 builder.Services.AddScoped<IReportRepository, EfReportRepository>();
 builder.Services.AddScoped<SoilReportService>();
 
+// Each explain call is a paid model call, so that route alone is limited per client IP (fixed window, values from configuration).
+const string ExplainRateLimitPolicy = "explain";
+const string ExplainRateLimitedTitle = "Too many summary requests, try again in a minute";
+var explainPermitLimit = builder.Configuration.GetValue<int?>("RateLimit:Explain:PermitLimit")
+    ?? throw new InvalidOperationException("Configuration 'RateLimit:Explain:PermitLimit' is required.");
+var explainWindowSeconds = builder.Configuration.GetValue<int?>("RateLimit:Explain:WindowSeconds")
+    ?? throw new InvalidOperationException("Configuration 'RateLimit:Explain:WindowSeconds' is required.");
+builder.Services.AddRateLimiter(o =>
+{
+    o.AddPolicy(ExplainRateLimitPolicy, context =>
+    {
+        var client = context.Connection.RemoteIpAddress
+            ?? throw new InvalidOperationException("The request has no remote IP address to rate-limit by.");
+        return RateLimitPartition.GetFixedWindowLimiter(client, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = explainPermitLimit,
+            Window = TimeSpan.FromSeconds(explainWindowSeconds),
+            QueueLimit = 0,
+        });
+    });
+    o.OnRejected = async (context, _) =>
+    {
+        await Results.Problem(title: ExplainRateLimitedTitle, statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(context.HttpContext);
+    };
+});
+
 const string WebCorsPolicy = "web";
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddPolicy(WebCorsPolicy, p =>
@@ -65,6 +92,7 @@ app.Services.GetRequiredService<SampleFields>();
 
 app.UseExceptionHandler();
 app.UseCors(WebCorsPolicy);
+app.UseRateLimiter();
 
 app.MapOpenApi();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
@@ -83,7 +111,7 @@ app.MapPost("/api/reports/explain", async (ReportRequest request, SoilReportServ
     var unsupported = SummaryNumberCheck.FindUnsupportedNumbers(explanation.Summary, modelInputJson);
     if (unsupported.Count > 0) throw new SummaryNumberCheckException(unsupported[0]);
     return Results.Ok(new ExplainResponse(report, explanation.Summary, explanation.Model));
-});
+}).RequireRateLimiting(ExplainRateLimitPolicy);
 
 app.MapPost("/reports", async (ReportRequest request, SoilReportService service, CancellationToken ct) =>
 {

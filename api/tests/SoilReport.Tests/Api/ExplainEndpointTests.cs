@@ -144,4 +144,33 @@ public class ExplainEndpointTests
         var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("summary failed number check: 999999", problem.GetProperty("title").GetString());
     }
+
+    [Fact]
+    public async Task Explain_OverTheLimit_Returns429ProblemDetails()
+    {
+        var explainer = new FakeExplainer("Total $6,470.");
+        using var factory = WithExplainer(explainer).WithWebHostBuilder(b => b.UseSetting("RateLimit:Explain:PermitLimit", "3"));
+        var client = factory.CreateClient();
+        var sample = await North80(client);
+
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/reports/explain", sample)).StatusCode);
+        var limited = await client.PostAsJsonAsync("/api/reports/explain", sample);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        var problem = JsonDocument.Parse(await limited.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Too many summary requests, try again in a minute", problem.GetProperty("title").GetString());
+        Assert.Equal(429, problem.GetProperty("status").GetInt32());
+    }
+
+    [Fact]
+    public async Task Explain_RateLimitDoesNotApplyToCalculate()
+    {
+        using var factory = WithExplainer(new FakeExplainer("x")).WithWebHostBuilder(b => b.UseSetting("RateLimit:Explain:PermitLimit", "1"));
+        var client = factory.CreateClient();
+        var sample = await North80(client);
+
+        for (var i = 0; i < 4; i++)
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/reports", sample)).StatusCode);
+    }
 }
