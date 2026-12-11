@@ -117,7 +117,7 @@ SOIL_REPORT_API_URL=http://localhost:8081 .venv/bin/python -m soil_report_mcp.se
 
 | Layer | What is tested | Command |
 |---|---|---|
-| Domain | Weighted average, depth factor, excess floor at zero, price-date lookup (and the no-price error), hindcast math and the history-missing flag, amortization, the North 80 field | `cd api && dotnet test --filter "Category!=Integration"` |
+| Domain | Weighted average, depth factor, excess floor at zero, price-date lookup (and the no-price error), hindcast math and the history-missing flag, amortization, the North 80 field | `cd api && dotnet test --filter "Category!=Integration&Category!=Live"` |
 | Application | Validation rules (GPS ranges, grid acres vs field acres, history), use cases against a fake repository | same |
 | API | Endpoints through `WebApplicationFactory`: calculate, validation problems, rounding at the edge, health, OpenAPI | same |
 | Integration | The real API on a real SQL Server with the checked-in migration: saved report equals the calculated one, newest-first list, 404, rejected input stores nothing | see below |
@@ -131,7 +131,7 @@ docker network create soil-test
 docker run -d --name soil-sql --network soil-test -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Dev-only-Passw0rd!' mcr.microsoft.com/azure-sql-edge:latest
 docker run --rm --network soil-test -v "$PWD":/repo -w /repo/api \
   -e 'TEST_SQL_CONNECTION=Server=soil-sql,1433;User Id=sa;Password=Dev-only-Passw0rd!;TrustServerCertificate=True;Encrypt=False' \
-  mcr.microsoft.com/dotnet/sdk:10.0 dotnet test
+  mcr.microsoft.com/dotnet/sdk:10.0 dotnet test --filter "Category!=Live"
 ```
 
 ## Deployment

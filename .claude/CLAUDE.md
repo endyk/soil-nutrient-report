@@ -15,7 +15,7 @@ dotnet is not assumed to be installed locally; run it in Docker if needed.
 
 ```bash
 # API tests without a database (CI and the README run the integration tests too, against SQL Server)
-docker run --rm -v "$PWD":/repo -w /repo/api mcr.microsoft.com/dotnet/sdk:10.0 dotnet test --filter "Category!=Integration"
+docker run --rm -v "$PWD":/repo -w /repo/api mcr.microsoft.com/dotnet/sdk:10.0 dotnet test --filter "Category!=Integration&Category!=Live"
 # Web gates (from web/)
 npm run lint && npm run typecheck && npm test && npm run build
 # MCP gates (from mcp/, after `uv venv && uv pip install -e '.[dev]'`)
