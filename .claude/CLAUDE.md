@@ -35,6 +35,7 @@ docker compose up --build
 - TypeScript: never use `any`. Type API responses from a real captured response (`web/src/lib/__fixtures__`) and validate them at the boundary (`readers.ts`).
 - Reference data (nutrients, regional baselines, dated prices, crop removal) is `api/src/SoilReport.Api/reference-data.json` behind `IReferenceDataProvider`. Keep it synthetic.
 - The API never applies migrations at startup. Migrations are applied by the compose migrator service locally and by the EF bundle in the deploy workflow.
+- The AI explainer only explains. Every number in its summary must pass `SummaryNumberCheck` against the report; never let the model calculate, and never loosen the check to make a summary pass.
 - No secrets in the repo. `.env*` files are blocked by a hook; configuration goes through appsettings, Key Vault or workflow secrets. The compose SQL password is a labelled dev-only throwaway.
 - Do not name real companies or clients anywhere in code, docs or fixtures.
 

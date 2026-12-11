@@ -42,6 +42,7 @@ Straight-line over 4 years: $1,617.50 a year. The same figures come out of the b
 - **EF Core migrations.** A checked-in initial migration, applied by a one-shot migrator locally and by a migration bundle in the deploy workflow. The API never migrates on startup.
 - **MCP server.** A Python server exposes the API as four tools for Claude Code or any MCP client.
 - **Staged, zero-downtime releases.** Build once, dev first, then production behind a reviewer approval; new revisions take 0% traffic until healthy.
+- **AI explanation with a number check.** The model explains, it never calculates: every figure in the summary is checked against the report and a summary that states any other number is rejected.
 - **AI-assisted SDLC.** A documented loop, project conventions and a skill in `.claude/`, and an AI review on every PR that never approves.
 
 ## Architecture
@@ -52,7 +53,8 @@ flowchart LR
     W -->|"internal ingress"| A["api<br/>.NET 10 minimal API"]
     A -->|EF Core| S[("Azure SQL<br/>serverless")]
     M["mcp<br/>Python MCP server"] -->|HTTP| A
-    KV["Key Vault<br/>SQL connection secret"] -.->|secret reference<br/>managed identity| A
+    A -->|"explain only"| C[Claude API]
+    KV["Key Vault<br/>SQL connection and Anthropic key secrets"] -.->|secret reference<br/>managed identity| A
     A -.->|OpenTelemetry| AI[Application Insights]
 ```
 
@@ -64,6 +66,19 @@ Request flow (saving a report):
 4. `NutrientValueCalculator` computes the report from the grid samples and history.
 5. `EfReportRepository` stores the field, the report and one line per nutrient in Azure SQL; the API answers `201` with the saved report.
 6. The page shows the report and refreshes Recent reports. The MCP server calls the same endpoints.
+
+### AI explanation
+
+`POST /api/reports/explain` takes the same body as `POST /api/reports` and returns `{ report, summary, model }`. The API recomputes the report itself (it never trusts client numbers), sends the report JSON to `claude-haiku-5-5` with the system prompt in [report-explainer-system-prompt.md](api/src/SoilReport.Infrastructure/report-explainer-system-prompt.md), and runs `SummaryNumberCheck` on the answer: every number in the summary (dollars, pounds, acres, percentages, years) must appear in the report with the same value after formatting (`$4,800` equals `4800.00`). A rounded figure the report does not show is rejected.
+
+| Status | Meaning |
+|---|---|
+| `200` | Checked summary |
+| `400` | Invalid request (same field errors as calculate) |
+| `502` | `summary failed number check: <number>`; the summary is discarded |
+| `503` | `AI summary is not configured: set ANTHROPIC_API_KEY` |
+
+The key is read from `Anthropic:ApiKey` or the `ANTHROPIC_API_KEY` environment variable (compose passes the host's through; Azure injects it from Key Vault secret `anthropic-api-key`). Without it everything else runs. The web button appears after Calculate or Save; a report reopened from Recent reports keeps only its computed lines, so it cannot be re-explained.
 
 ## Tech stack
 
@@ -121,6 +136,8 @@ SOIL_REPORT_API_URL=http://localhost:8081 .venv/bin/python -m soil_report_mcp.se
 | Application | Validation rules (GPS ranges, grid acres vs field acres, history), use cases against a fake repository | same |
 | API | Endpoints through `WebApplicationFactory`: calculate, validation problems, rounding at the edge, health, OpenAPI | same |
 | Integration | The real API on a real SQL Server with the checked-in migration: saved report equals the calculated one, newest-first list, 404, rejected input stores nothing | see below |
+| Explain | The number check (faithful summary, invented number named, formatting-only differences, rounding the report does not show) and the endpoint with a fake explainer at the boundary (200, 502, 503, 400) | same |
+| Live (opt-in) | The real model summarises North 80 and passes the number check; excluded from CI and the commands above | see below |
 | Web | Boundary parsers against responses captured from the running API, form state, API client | `cd web && npm run lint && npm run typecheck && npm test && npm run build` |
 | MCP | Tool calls with the HTTP layer mocked (respx), error mapping | `cd mcp && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest` |
 
@@ -132,6 +149,14 @@ docker run -d --name soil-sql --network soil-test -e ACCEPT_EULA=Y -e 'MSSQL_SA_
 docker run --rm --network soil-test -v "$PWD":/repo -w /repo/api \
   -e 'TEST_SQL_CONNECTION=Server=soil-sql,1433;User Id=sa;Password=Dev-only-Passw0rd!;TrustServerCertificate=True;Encrypt=False' \
   mcr.microsoft.com/dotnet/sdk:10.0 dotnet test --filter "Category!=Live"
+```
+
+The live test calls the real model, so it needs a key and costs a little:
+
+```bash
+export ANTHROPIC_API_KEY=...   # your own key, never committed
+docker run --rm -e ANTHROPIC_API_KEY -v "$PWD":/repo -w /repo/api mcr.microsoft.com/dotnet/sdk:10.0 \
+  dotnet test --filter "Category=Live" --logger "console;verbosity=detailed"
 ```
 
 ## Deployment
@@ -185,6 +210,7 @@ infra/scripts/rollback.sh <resource-group> soilreport-web <previous-revision>
 
 - **A written loop.** Plan, test first, small generated commits, human review of every line, CI gates, then an AI second reader. Details and known limits: [AI-SDLC.md](AI-SDLC.md).
 - **Conventions in the repo.** [.claude/CLAUDE.md](.claude/CLAUDE.md) holds the rules every session starts from (layering, no `any`, no fallbacks, derive rather than store). A skill walks through adding a nutrient end to end ([.claude/skills/add-nutrient](.claude/skills/add-nutrient/SKILL.md)), and a hook blocks edits to `.env` files.
+- **AI in the product, with a guard.** The report explanation is written by Claude but never calculates: a pure number check rejects any summary that states a figure the report does not contain ([SummaryNumberCheck](api/src/SoilReport.Application/SummaryNumberCheck.cs)).
 - **AI review on PRs.** [claude-review.yml](.github/workflows/claude-review.yml) reads the diff against those conventions and comments. It never approves or merges.
 - **An MCP server.** [mcp/](mcp/README.md) lets an assistant calculate, save and look up reports through the same API the web app uses.
 
@@ -208,6 +234,8 @@ The four tools are `calculate_report`, `save_report`, `list_reports` and `get_re
 | Web to API | Server route handlers over internal ingress | Browser calls the API (CORS) | The API stays off the internet |
 | Releases | `Multiple` revisions, shift traffic after health | Single revision, rolling replace | Rollback is one command and users never see a bad revision |
 | Rounding | At the response edge only | In the calculator | Full precision inside; one place that decides cents |
+| SQL network | Public endpoint, Entra-only auth, Azure-services rule | VNet + private endpoint, public access off | Keeps the sample deployable on a Consumption environment; the production path is the private endpoint with migrations run as a Container Apps job inside the VNet |
+| AI summary | The model writes, a pure check verifies every number | Let the model calculate, or trust its text | Money figures come only from the calculator; an invented number fails loudly instead of reaching the page |
 | Local SQL | azure-sql-edge (multi-arch) | SQL Server 2022 image | Runs on ARM laptops; CI uses SQL Server 2022 on x64 |
 
 ## Project structure
@@ -234,6 +262,7 @@ docker-compose.yml          sql, migrate, api, web
 - Authentication, per-user reports and a field catalogue.
 - Browser end-to-end tests in CI (the outcome is checked in a headless browser by hand today).
 - A custom domain, a WAF and private networking for SQL and Key Vault.
+- A private endpoint for Azure SQL (public access off), with migrations run as a Container Apps job inside the VNet, replacing the Azure-services firewall rule.
 
 ## License
 
