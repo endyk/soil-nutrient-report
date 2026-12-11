@@ -109,6 +109,17 @@ public class ReportEndpointTests(CalculateOnlyFactory factory) : IClassFixture<C
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/sample-fields/nope")).StatusCode);
 
     [Fact]
+    public async Task ReferenceOptions_ListsNutrientsRegionsAndCropsFromConfig()
+    {
+        var root = JsonDocument.Parse(await _client.GetStringAsync("/reference-options")).RootElement;
+
+        Assert.Equal(["N", "P", "K", "S", "Zn"], root.GetProperty("nutrients").EnumerateArray().Select(n => n.GetProperty("code").GetString()));
+        Assert.Equal("Zinc", root.GetProperty("nutrients")[4].GetProperty("name").GetString());
+        Assert.Contains("Central Plains", root.GetProperty("regions").EnumerateArray().Select(r => r.GetString()));
+        Assert.Contains("soybeans", root.GetProperty("crops").EnumerateArray().Select(c => c.GetString()));
+    }
+
+    [Fact]
     public async Task Health_ReturnsOk() => Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/health")).StatusCode);
 
     [Fact]

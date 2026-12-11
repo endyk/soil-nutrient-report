@@ -72,6 +72,13 @@ app.MapGet("/reports/{id:guid}", async (Guid id, SoilReportService service, Canc
         ? Results.Ok(SavedReportResponse.From(saved))
         : Results.Problem(title: "Report not found.", detail: $"No saved report has id {id}.", statusCode: StatusCodes.Status404NotFound));
 
+// What a client may put in a request: the configured nutrients, regions and crops (so forms need no hard-coded lists).
+app.MapGet("/reference-options", (IReferenceDataProvider provider) =>
+{
+    var data = provider.Get();
+    return Results.Ok(new { nutrients = data.Nutrients, regions = data.Regions, crops = data.Crops });
+});
+
 app.MapGet("/sample-fields/{name}", (string name, SampleFields samples) =>
     samples.TryGet(name, out var request)
         ? Results.Ok(request)
