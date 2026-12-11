@@ -59,6 +59,12 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [explain, setExplain] = useState<ExplainState>({ kind: "idle" });
   const [recent, setRecent] = useState<ReportSummary[]>(initialRecent);
+  const [sampleNote, setSampleNote] = useState<string | null>(null);
+
+  const edit = (next: FormState) => {
+    setSampleNote(null);
+    setForm(next);
+  };
 
   const errors: FieldErrors = status.kind === "invalid" ? status.errors : {};
   const busy = status.kind === "busy";
@@ -75,7 +81,9 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
   const loadSample = () =>
     run(async () => {
       const sample = parseReportInput(await readJson(await fetch("/api/sample")));
+      if (sample.acres === null) throw new Error("The sample has no acres.");
       setForm(formFromInput(sample, codes));
+      setSampleNote(`${sample.fieldName} sample loaded (${sample.acres} acres, ${sample.samples.length} samples). Choose Calculate report.`);
       setShown(null);
       setExplain({ kind: "idle" });
       setStatus({ kind: "idle" });
@@ -87,6 +95,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
 
   const calculate = () =>
     run(async () => {
+      setSampleNote(null);
       const input = inputFromForm(form);
       const envelope = readKind(await readJson(await post("/api/report", input)));
       if (envelope.kind === "invalid") {
@@ -134,7 +143,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
 
   return (
     <div className="space-y-8">
-      <ReportForm options={options} form={form} errors={errors} busy={busy} onChange={setForm} onSubmit={calculate} onLoadSample={loadSample} />
+      <ReportForm options={options} form={form} errors={errors} busy={busy} sampleNote={sampleNote} onChange={edit} onSubmit={calculate} onLoadSample={loadSample} />
 
       <div aria-live="polite" className="space-y-4">
         {status.kind === "invalid" && (

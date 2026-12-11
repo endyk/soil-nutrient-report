@@ -9,6 +9,7 @@ interface Props {
   form: FormState;
   errors: FieldErrors;
   busy: boolean;
+  sampleNote: string | null;
   onChange: (form: FormState) => void;
   onSubmit: () => void;
   onLoadSample: () => void;
@@ -16,8 +17,20 @@ interface Props {
 
 const INPUT =
   "w-full rounded border border-stone-400 px-2 py-1.5 text-stone-900 focus:outline-2 focus:outline-offset-1 focus:outline-emerald-700 aria-invalid:border-red-700";
+const PRESS =
+  "transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100";
 const BUTTON_SECONDARY =
-  "rounded border border-stone-400 px-3 py-1.5 text-sm text-stone-800 hover:bg-stone-100 focus:outline-2 focus:outline-offset-2 focus:outline-emerald-700";
+  `rounded border border-stone-400 px-3 py-1.5 text-sm text-stone-800 hover:bg-stone-100 focus:outline-2 focus:outline-offset-2 focus:outline-emerald-700 ${PRESS}`;
+const BUTTON_SOFT =
+  `inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 shadow-sm shadow-emerald-900/10 hover:border-emerald-300 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-emerald-200 disabled:hover:bg-emerald-50 disabled:active:scale-100 ${PRESS}`;
+
+function PlusIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+      <path d="M7 2v10M2 7h10" />
+    </svg>
+  );
+}
 
 interface CellProps {
   label: string;
@@ -57,7 +70,7 @@ function LabelledField({ label, errorKey, errors, children }: { label: string; e
   );
 }
 
-export function ReportForm({ options, form, errors, busy, onChange, onSubmit, onLoadSample }: Props) {
+export function ReportForm({ options, form, errors, busy, sampleNote, onChange, onSubmit, onLoadSample }: Props) {
   const codes = options.nutrients.map((n) => n.code);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => onChange({ ...form, [key]: value });
 
@@ -70,10 +83,13 @@ export function ReportForm({ options, form, errors, busy, onChange, onSubmit, on
     <form onSubmit={submit} noValidate className="space-y-6 rounded-lg border border-stone-300 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-stone-900">Field and soil test</h2>
-        <button type="button" onClick={onLoadSample} disabled={busy} className={BUTTON_SECONDARY}>
+        <button type="button" onClick={onLoadSample} disabled={busy} className={BUTTON_SOFT}>
           Load North 80 sample
         </button>
       </div>
+      {sampleNote !== null && (
+        <p role="status" className="-mt-4 text-sm text-emerald-800">{sampleNote}</p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <LabelledField label="Field name" errorKey="fieldName" errors={errors}>
@@ -153,7 +169,8 @@ export function ReportForm({ options, form, errors, busy, onChange, onSubmit, on
             </tbody>
           </table>
         </div>
-        <button type="button" onClick={() => set("samples", [...form.samples, emptySample(codes)])} className={`${BUTTON_SECONDARY} mt-2`}>
+        <button type="button" onClick={() => set("samples", [...form.samples, emptySample(codes)])} className={`${BUTTON_SOFT} mt-2`}>
+          <PlusIcon />
           Add sample
         </button>
       </details>
@@ -163,15 +180,24 @@ export function ReportForm({ options, form, errors, busy, onChange, onSubmit, on
         <p className="mt-2 text-xs text-stone-600">Optional. Fertilizer applied (lb/ac) and the crop and yield for each year. Leave crop blank for a fallow year.</p>
         <div className="mt-3 overflow-x-auto">
           {form.history.length > 0 && (
-            <table className="w-full min-w-[52rem] text-left text-sm">
+            <table className="w-full table-fixed text-left text-sm">
+              <colgroup>
+                <col className="w-[5.25rem]" />
+                <col className="w-36" />
+                <col className="w-[5.5rem]" />
+                {codes.map((code) => (
+                  <col key={code} className="w-[5.5rem]" />
+                ))}
+                <col className="w-24" />
+              </colgroup>
               <caption className="sr-only">Field history: crop, yield and fertilizer applied per year</caption>
               <thead className="text-stone-600">
                 <tr>
-                  <th scope="col" className="pr-2 font-medium">Year</th>
-                  <th scope="col" className="pr-2 font-medium">Crop</th>
-                  <th scope="col" className="pr-2 font-medium">Yield / ac</th>
+                  <th scope="col" className="whitespace-nowrap pr-2 font-medium">Year</th>
+                  <th scope="col" className="whitespace-nowrap pr-2 font-medium">Crop</th>
+                  <th scope="col" className="whitespace-nowrap pr-2 font-medium">Yield / ac</th>
                   {codes.map((code) => (
-                    <th key={code} scope="col" className="pr-2 font-medium">{code} applied</th>
+                    <th key={code} scope="col" className="whitespace-nowrap pr-2 font-medium">{code} applied</th>
                   ))}
                   <th scope="col" className="font-medium"><span className="sr-only">Remove</span></th>
                 </tr>
@@ -210,7 +236,8 @@ export function ReportForm({ options, form, errors, busy, onChange, onSubmit, on
             </table>
           )}
         </div>
-        <button type="button" onClick={() => set("history", [...form.history, emptyHistory(codes)])} className={`${BUTTON_SECONDARY} mt-2`}>
+        <button type="button" onClick={() => set("history", [...form.history, emptyHistory(codes)])} className={`${BUTTON_SOFT} mt-2`}>
+          <PlusIcon />
           Add history year
         </button>
       </details>
@@ -218,7 +245,7 @@ export function ReportForm({ options, form, errors, busy, onChange, onSubmit, on
       <button
         type="submit"
         disabled={busy}
-        className="rounded bg-emerald-800 px-5 py-2 font-medium text-white hover:bg-emerald-900 focus:outline-2 focus:outline-offset-2 focus:outline-emerald-700 disabled:opacity-60"
+        className="rounded bg-emerald-800 px-5 py-2 font-medium text-white hover:bg-emerald-900 focus:outline-2 focus:outline-offset-2 focus:outline-emerald-700 disabled:opacity-60 transition-[background-color,transform] duration-[160ms] ease-out active:scale-[0.97] motion-reduce:active:scale-100"
       >
         {busy ? "Working..." : "Calculate report"}
       </button>
