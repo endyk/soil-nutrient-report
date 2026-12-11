@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SoilReport.Application\SoilReport.Application.csproj" />
     <ProjectReference Include="..\SoilReport.Domain\SoilReport.Domain.csproj" />
+    <ProjectReference Include="..\SoilReport.Infrastructure\SoilReport.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -17,7 +18,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Update="prices.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="reference-data.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="sample-fields\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

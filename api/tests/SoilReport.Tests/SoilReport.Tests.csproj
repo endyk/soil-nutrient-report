@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\SoilReport.Application\SoilReport.Application.csproj" />
     <ProjectReference Include="..\..\src\SoilReport.Domain\SoilReport.Domain.csproj" />
     <ProjectReference Include="..\..\src\SoilReport.Api\SoilReport.Api.csproj" />
+    <ProjectReference Include="..\..\src\SoilReport.Infrastructure\SoilReport.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

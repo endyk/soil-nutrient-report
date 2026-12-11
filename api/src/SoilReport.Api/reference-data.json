@@ -1,0 +1,29 @@
+{
+  "note": "Synthetic, illustrative agronomy reference data. Not market data or agronomic advice. Add a nutrient by adding it to every section below.",
+  "nutrients": [
+    { "code": "N", "name": "Nitrogen" },
+    { "code": "P", "name": "Phosphorus" },
+    { "code": "K", "name": "Potassium" },
+    { "code": "S", "name": "Sulfur" },
+    { "code": "Zn", "name": "Zinc" }
+  ],
+  "regions": {
+    "Central Plains": { "baselinePoundsPerAcre": { "N": 250, "P": 80, "K": 300, "S": 40, "Zn": 4.0 } },
+    "Delta": { "baselinePoundsPerAcre": { "N": 220, "P": 70, "K": 260, "S": 35, "Zn": 3.5 } }
+  },
+  "prices": {
+    "Central Plains": [
+      { "effectiveDate": "2022-01-01", "pricePerPound": { "N": 0.70, "P": 0.85, "K": 0.60, "S": 0.30, "Zn": 1.50 } },
+      { "effectiveDate": "2024-01-01", "pricePerPound": { "N": 0.55, "P": 0.75, "K": 0.45, "S": 0.25, "Zn": 1.20 } }
+    ],
+    "Delta": [
+      { "effectiveDate": "2022-01-01", "pricePerPound": { "N": 0.72, "P": 0.88, "K": 0.62, "S": 0.32, "Zn": 1.55 } },
+      { "effectiveDate": "2024-01-01", "pricePerPound": { "N": 0.57, "P": 0.78, "K": 0.47, "S": 0.27, "Zn": 1.25 } }
+    ]
+  },
+  "crops": {
+    "corn": { "yieldUnit": "bu/ac", "removalPoundsPerUnit": { "N": 0.8, "P": 0.35, "K": 0.25, "S": 0.08, "Zn": 0.0015 } },
+    "soybeans": { "yieldUnit": "bu/ac", "removalPoundsPerUnit": { "N": 3.0, "P": 0.8, "K": 1.4, "S": 0.2, "Zn": 0.0025 } },
+    "wheat": { "yieldUnit": "bu/ac", "removalPoundsPerUnit": { "N": 1.2, "P": 0.5, "K": 0.3, "S": 0.1, "Zn": 0.002 } }
+  }
+}

@@ -3,6 +3,7 @@
     <Project Path="src/SoilReport.Api/SoilReport.Api.csproj" />
     <Project Path="src/SoilReport.Application/SoilReport.Application.csproj" />
     <Project Path="src/SoilReport.Domain/SoilReport.Domain.csproj" />
+    <Project Path="src/SoilReport.Infrastructure/SoilReport.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SoilReport.Tests/SoilReport.Tests.csproj" />

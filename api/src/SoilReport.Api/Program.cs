@@ -1,8 +1,9 @@
-using System.Text.Json.Serialization;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
+using Microsoft.EntityFrameworkCore;
 using SoilReport.Api.Contracts;
 using SoilReport.Api.Infrastructure;
 using SoilReport.Application;
+using SoilReport.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,16 +13,26 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNEC
     builder.Services.AddOpenTelemetry().UseAzureMonitor();
 }
 
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ValidationExceptionHandler>();
 builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
 
-var pricesPath = builder.Configuration["Prices:FilePath"]
-    ?? throw new InvalidOperationException("Configuration 'Prices:FilePath' is required.");
-builder.Services.AddSingleton<INutrientPriceProvider>(_ =>
-    new JsonFilePriceProvider(Path.Combine(AppContext.BaseDirectory, pricesPath)));
+var referenceDataPath = builder.Configuration["ReferenceData:FilePath"]
+    ?? throw new InvalidOperationException("Configuration 'ReferenceData:FilePath' is required.");
+builder.Services.AddSingleton<IReferenceDataProvider>(_ =>
+    new JsonFileReferenceDataProvider(Path.Combine(AppContext.BaseDirectory, referenceDataPath)));
+
+var sampleFieldsPath = builder.Configuration["SampleFields:Directory"]
+    ?? throw new InvalidOperationException("Configuration 'SampleFields:Directory' is required.");
+builder.Services.AddSingleton(_ => new SampleFields(Path.Combine(AppContext.BaseDirectory, sampleFieldsPath)));
+
+// The connection string comes from the environment (a Key Vault reference in Azure). The API never applies migrations.
+var sqlConnection = builder.Configuration.GetConnectionString("SoilReport")
+    ?? throw new InvalidOperationException("Connection string 'SoilReport' (ConnectionStrings__SoilReport) is required.");
+builder.Services.AddDbContext<SoilReportDbContext>(o => o.UseSqlServer(sqlConnection));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IReportRepository, EfReportRepository>();
 builder.Services.AddScoped<SoilReportService>();
 
 const string WebCorsPolicy = "web";
@@ -33,16 +44,38 @@ builder.Services.AddCors(o => o.AddPolicy(WebCorsPolicy, p =>
 
 var app = builder.Build();
 
-// Fail at startup, not on the first request, if prices are missing or incomplete.
-app.Services.GetRequiredService<INutrientPriceProvider>();
+// Fail at startup, not on the first request, if reference data or sample fields are missing or incomplete.
+app.Services.GetRequiredService<IReferenceDataProvider>();
+app.Services.GetRequiredService<SampleFields>();
 
 app.UseExceptionHandler();
 app.UseCors(WebCorsPolicy);
 
 app.MapOpenApi();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
+
+// Calculate only: nothing is persisted.
 app.MapPost("/api/reports", (ReportRequest request, SoilReportService service) =>
     Results.Ok(ReportResponse.From(service.Generate(request))));
+
+app.MapPost("/reports", async (ReportRequest request, SoilReportService service, CancellationToken ct) =>
+{
+    var saved = await service.SaveAsync(request, ct);
+    return Results.Created($"/reports/{saved.Id}", SavedReportResponse.From(saved));
+});
+
+app.MapGet("/reports", async (SoilReportService service, CancellationToken ct) =>
+    Results.Ok((await service.ListRecentAsync(ct)).Select(ReportSummaryResponse.From)));
+
+app.MapGet("/reports/{id:guid}", async (Guid id, SoilReportService service, CancellationToken ct) =>
+    await service.GetAsync(id, ct) is { } saved
+        ? Results.Ok(SavedReportResponse.From(saved))
+        : Results.Problem(title: "Report not found.", detail: $"No saved report has id {id}.", statusCode: StatusCodes.Status404NotFound));
+
+app.MapGet("/sample-fields/{name}", (string name, SampleFields samples) =>
+    samples.TryGet(name, out var request)
+        ? Results.Ok(request)
+        : Results.Problem(title: "Sample field not found.", detail: $"No sample field named '{name}'.", statusCode: StatusCodes.Status404NotFound));
 
 app.Run();
 
