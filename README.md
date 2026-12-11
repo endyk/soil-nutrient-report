@@ -69,12 +69,13 @@ Request flow (saving a report):
 
 ### AI explanation
 
-`POST /api/reports/explain` takes the same body as `POST /api/reports` and returns `{ report, summary, model }`. The API recomputes the report itself (it never trusts client numbers), sends the report JSON to `claude-haiku-5-5` with the system prompt in [report-explainer-system-prompt.md](api/src/SoilReport.Infrastructure/report-explainer-system-prompt.md), and runs `SummaryNumberCheck` on the answer: every number in the summary (dollars, pounds, acres, percentages, years) must appear in the report with the same value after formatting (`$4,800` equals `4800.00`). A rounded figure the report does not show is rejected.
+`POST /api/reports/explain` takes the same body as `POST /api/reports` and returns `{ report, summary, model }`. The API recomputes the report itself (it never trusts client numbers), sends the computed fields (never the field name or any other typed text) to `claude-haiku-5-5` with the system prompt in [report-explainer-system-prompt.md](api/src/SoilReport.Infrastructure/report-explainer-system-prompt.md), and runs `SummaryNumberCheck` on the answer: every number in the summary (dollars, pounds, acres, percentages, years) must appear in that input as a computed number or date part, with the same value after formatting (`$4,800` equals `4800.00`). A rounded figure the report does not show is rejected.
 
 | Status | Meaning |
 |---|---|
 | `200` | Checked summary |
 | `400` | Invalid request (same field errors as calculate) |
+| `429` | `Too many summary requests, try again in a minute` (per-IP fixed window, `RateLimit:Explain` in appsettings) |
 | `502` | `summary failed number check: <number>`; the summary is discarded |
 | `503` | `AI summary is not configured: set ANTHROPIC_API_KEY` |
 
@@ -236,6 +237,7 @@ The four tools are `calculate_report`, `save_report`, `list_reports` and `get_re
 | Rounding | At the response edge only | In the calculator | Full precision inside; one place that decides cents |
 | SQL network | Public endpoint, Entra-only auth, Azure-services rule | VNet + private endpoint, public access off | Keeps the sample deployable on a Consumption environment; the production path is the private endpoint with migrations run as a Container Apps job inside the VNet |
 | AI summary | The model writes, a pure check verifies every number | Let the model calculate, or trust its text | Money figures come only from the calculator; an invented number fails loudly instead of reaching the page |
+| Explain route | Rate-limited per client IP (5 a minute, configurable); the model sees computed fields only | No limit; send the whole report | Each call is a paid model call and the route is unauthenticated; in production it would also sit behind auth, and the limit would key on the forwarded client IP |
 | Local SQL | azure-sql-edge (multi-arch) | SQL Server 2022 image | Runs on ARM laptops; CI uses SQL Server 2022 on x64 |
 
 ## Project structure

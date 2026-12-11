@@ -51,8 +51,8 @@ export async function explainReport(input: ReportInput, apiBaseUrl: string, fetc
   const response = await postJson(`${apiBaseUrl}/api/reports/explain`, input, fetchImpl);
   if (response.status === 200) return { kind: "ok", explanation: parseExplanation(await response.json()) };
   if (response.status === 400) return { kind: "invalid", errors: parseFieldErrors(await response.json()) };
-  // 502: the summary failed the number check. 503: no Anthropic key. Both carry a ProblemDetails title meant for the user.
-  if (response.status === 502 || response.status === 503) return { kind: "problem", title: parseProblemTitle(await response.json()) };
+  // 429: rate limited. 502: the summary failed the number check. 503: no Anthropic key. All carry a ProblemDetails title meant for the user.
+  if (response.status === 429 || response.status === 502 || response.status === 503) return { kind: "problem", title: parseProblemTitle(await response.json()) };
   throw unexpected("Explain", response);
 }
 

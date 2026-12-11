@@ -79,6 +79,14 @@ describe("api-client", () => {
       expect(result).toEqual({ kind: "problem", title: "summary failed number check: 9,999" });
     });
 
+    it("keeps the ProblemDetails title for a 429 (rate limited)", async () => {
+      const problem = { title: "Too many summary requests, try again in a minute", status: 429 };
+
+      const result = await explainReport(input, "http://api", fakeFetch(429, problem));
+
+      expect(result).toEqual({ kind: "problem", title: "Too many summary requests, try again in a minute" });
+    });
+
     it("maps a 400 to field errors", async () => {
       const result = await explainReport(input, "http://api", fakeFetch(400, invalid));
 
