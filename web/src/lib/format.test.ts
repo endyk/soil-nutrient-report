@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPounds, formatUsd } from "./format";
+import { formatPounds, formatPrice, formatSignedPounds, formatUsd } from "./format";
 
 describe("formatUsd", () => {
   it("formats with grouping and two decimals", () => {
@@ -19,5 +19,20 @@ describe("formatPounds", () => {
 
   it("limits to two decimals", () => {
     expect(formatPounds(1.23456)).toBe("1.23");
+  });
+});
+
+describe("formatPrice", () => {
+  it("shows at least cents and at most four decimals", () => {
+    expect(formatPrice(0.6)).toBe("$0.60");
+    expect(formatPrice(0.0625)).toBe("$0.0625");
+  });
+});
+
+describe("formatSignedPounds", () => {
+  it("marks increases with a plus and leaves decreases with their minus", () => {
+    expect(formatSignedPounds(160)).toBe("+160");
+    expect(formatSignedPounds(-10)).toBe("-10");
+    expect(formatSignedPounds(0)).toBe("0");
   });
 });

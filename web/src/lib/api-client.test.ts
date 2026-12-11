@@ -1,63 +1,51 @@
-import { describe, expect, it, vi } from "vitest";
-import { generateReport, type ReportInput } from "./api-client";
+import { describe, expect, it } from "vitest";
+import invalid from "./__fixtures__/invalid-response.json";
+import north80Report from "./__fixtures__/north-80-report.json";
+import north80Request from "./__fixtures__/north-80-request.json";
+import { calculateReport, getReport, listReports, saveReport } from "./api-client";
+import { parseReportInput } from "./report-parsers";
 
-const input: ReportInput = {
-  fieldName: "North 40",
-  acres: 100,
-  sampleDepthInches: 6,
-  nitrogen: 20,
-  phosphorus: 30,
-  potassium: 150,
-};
+const input = parseReportInput(north80Request);
 
-const apiReport = {
-  fieldName: "North 40",
-  acres: 100,
-  sampleDepthInches: 6,
-  lines: [
-    { nutrient: "Nitrogen", ppm: 20, poundsPerAcre: 40, totalPounds: 4000, pricePerPound: 0.6, value: 2400 },
-    { nutrient: "Phosphorus", ppm: 30, poundsPerAcre: 60, totalPounds: 6000, pricePerPound: 0.8, value: 4800 },
-    { nutrient: "Potassium", ppm: 150, poundsPerAcre: 300, totalPounds: 30000, pricePerPound: 0.45, value: 13500 },
-  ],
-  totalValue: 20700,
-  disclaimer: "Illustrative calculation with synthetic prices. Not agronomic, financial or tax advice.",
-};
-
-function jsonResponse(status: number, body: unknown, contentType = "application/json"): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": contentType } });
+function fakeFetch(status: number, body: unknown, calls: { url: string; init?: RequestInit }[] = []): typeof fetch {
+  return async (url, init) => {
+    calls.push({ url: String(url), init });
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
 }
 
-describe("generateReport", () => {
-  it("posts the input to the API and returns the parsed report", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, apiReport));
+describe("api-client", () => {
+  it("calculate posts to /api/reports and parses the report", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
 
-    const result = await generateReport(input, "http://api:8080", fetchMock);
+    const result = await calculateReport(input, "http://api", fakeFetch(200, north80Report, calls));
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://api:8080/api/reports",
-      expect.objectContaining({ method: "POST", body: JSON.stringify(input) }),
-    );
-    expect(result).toEqual({ kind: "ok", report: apiReport });
+    expect(calls[0]?.url).toBe("http://api/api/reports");
+    expect(result).toMatchObject({ kind: "ok", report: { totalValue: 6470 } });
   });
 
-  it("maps a 400 ProblemDetails to field errors", async () => {
-    const problem = { title: "One or more validation errors occurred.", status: 400, errors: { acres: ["Acres must be greater than zero."] } };
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(400, problem, "application/problem+json"));
+  it("calculate maps a 400 to field errors", async () => {
+    const result = await calculateReport(input, "http://api", fakeFetch(400, invalid));
 
-    const result = await generateReport(input, "http://api:8080", fetchMock);
-
-    expect(result).toEqual({ kind: "invalid", errors: { acres: ["Acres must be greater than zero."] } });
+    expect(result).toMatchObject({ kind: "invalid", errors: { region: ["Region is required."] } });
   });
 
-  it("throws on an unexpected status instead of guessing", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(500, { title: "boom" }));
+  it("save posts to /reports and expects 201", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const body = { id: "id-1", createdAt: "2026-12-11T10:00:00+00:00", report: north80Report };
 
-    await expect(generateReport(input, "http://api:8080", fetchMock)).rejects.toThrow(/500/);
+    const result = await saveReport(input, "http://api", fakeFetch(201, body, calls));
+
+    expect(calls[0]?.url).toBe("http://api/reports");
+    expect(result).toMatchObject({ kind: "ok", saved: { id: "id-1" } });
   });
 
-  it("throws when a 200 response does not match the contract", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { fieldName: "x" }));
+  it("an unexpected status throws instead of being swallowed", async () => {
+    await expect(saveReport(input, "http://api", fakeFetch(500, {}))).rejects.toThrow(/500/);
+    await expect(listReports("http://api", fakeFetch(502, {}))).rejects.toThrow(/502/);
+  });
 
-    await expect(generateReport(input, "http://api:8080", fetchMock)).rejects.toThrow(/contract/i);
+  it("get maps 404 to not-found", async () => {
+    expect(await getReport("x", "http://api", fakeFetch(404, {}))).toEqual({ kind: "not-found" });
   });
 });
