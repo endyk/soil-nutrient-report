@@ -1,0 +1,12 @@
+bin/
+obj/
+node_modules/
+.next/
+out/
+coverage/
+*.user
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
