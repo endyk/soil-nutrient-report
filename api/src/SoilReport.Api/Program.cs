@@ -51,20 +51,20 @@ else
 builder.Services.AddScoped<IReportRepository, EfReportRepository>();
 builder.Services.AddScoped<SoilReportService>();
 
-// Each explain call is a paid model call, so that route alone is limited per client IP (fixed window, values from configuration).
-const string ExplainRateLimitPolicy = "explain";
+// Each explain call is a paid model call, so that route alone has one global budget shared by every caller (fixed window, values from configuration).
+// Only the web server calls this API, so a per-client key would not tell visitors apart; per-user limits belong at the public edge.
+const string ExplainRateLimitPolicy = "explain-budget";
+const string ExplainBudgetPartition = "explain-budget";
 const string ExplainRateLimitedTitle = "Too many summary requests, try again in a minute";
-var explainPermitLimit = builder.Configuration.GetValue<int?>("RateLimit:Explain:PermitLimit")
-    ?? throw new InvalidOperationException("Configuration 'RateLimit:Explain:PermitLimit' is required.");
-var explainWindowSeconds = builder.Configuration.GetValue<int?>("RateLimit:Explain:WindowSeconds")
-    ?? throw new InvalidOperationException("Configuration 'RateLimit:Explain:WindowSeconds' is required.");
+var explainPermitLimit = builder.Configuration.GetValue<int?>("RateLimit:ExplainBudget:PermitLimit")
+    ?? throw new InvalidOperationException("Configuration 'RateLimit:ExplainBudget:PermitLimit' is required.");
+var explainWindowSeconds = builder.Configuration.GetValue<int?>("RateLimit:ExplainBudget:WindowSeconds")
+    ?? throw new InvalidOperationException("Configuration 'RateLimit:ExplainBudget:WindowSeconds' is required.");
 builder.Services.AddRateLimiter(o =>
 {
     o.AddPolicy(ExplainRateLimitPolicy, context =>
     {
-        var client = context.Connection.RemoteIpAddress
-            ?? throw new InvalidOperationException("The request has no remote IP address to rate-limit by.");
-        return RateLimitPartition.GetFixedWindowLimiter(client, _ => new FixedWindowRateLimiterOptions
+        return RateLimitPartition.GetFixedWindowLimiter(ExplainBudgetPartition, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = explainPermitLimit,
             Window = TimeSpan.FromSeconds(explainWindowSeconds),

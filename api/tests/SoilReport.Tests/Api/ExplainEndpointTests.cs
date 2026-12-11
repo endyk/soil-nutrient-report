@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -149,7 +150,7 @@ public class ExplainEndpointTests
     public async Task Explain_OverTheLimit_Returns429ProblemDetails()
     {
         var explainer = new FakeExplainer("Total $6,470.");
-        using var factory = WithExplainer(explainer).WithWebHostBuilder(b => b.UseSetting("RateLimit:Explain:PermitLimit", "3"));
+        using var factory = WithExplainer(explainer).WithWebHostBuilder(b => b.UseSetting("RateLimit:ExplainBudget:PermitLimit", "3"));
         var client = factory.CreateClient();
         var sample = await North80(client);
 
@@ -164,13 +165,53 @@ public class ExplainEndpointTests
     }
 
     [Fact]
+    public async Task Explain_BudgetIsSharedAcrossClientAddresses()
+    {
+        using var factory = WithExplainer(new FakeExplainer("Total $6,470.")).WithWebHostBuilder(b =>
+        {
+            b.UseSetting("RateLimit:ExplainBudget:PermitLimit", "2");
+            b.ConfigureServices(s => s.AddTransient<IStartupFilter, ClientIpFromHeaderStartupFilter>());
+        });
+        var client = factory.CreateClient();
+        var sample = await North80(client);
+
+        async Task<HttpStatusCode> ExplainFrom(string ip)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/reports/explain") { Content = JsonContent.Create(sample) };
+            request.Headers.Add(ClientIpFromHeaderStartupFilter.Header, ip);
+            return (await client.SendAsync(request)).StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await ExplainFrom("10.0.0.1"));
+        Assert.Equal(HttpStatusCode.OK, await ExplainFrom("10.0.0.2"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await ExplainFrom("10.0.0.3"));
+    }
+
+    [Fact]
     public async Task Explain_RateLimitDoesNotApplyToCalculate()
     {
-        using var factory = WithExplainer(new FakeExplainer("x")).WithWebHostBuilder(b => b.UseSetting("RateLimit:Explain:PermitLimit", "1"));
+        using var factory = WithExplainer(new FakeExplainer("x")).WithWebHostBuilder(b => b.UseSetting("RateLimit:ExplainBudget:PermitLimit", "1"));
         var client = factory.CreateClient();
         var sample = await North80(client);
 
         for (var i = 0; i < 4; i++)
             Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/reports", sample)).StatusCode);
     }
+}
+
+/// <summary>Sets the connection's remote address from a request header, so a test can play several clients.</summary>
+internal sealed class ClientIpFromHeaderStartupFilter : IStartupFilter
+{
+    public const string Header = "X-Test-Client-Ip";
+
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+    {
+        app.Use((context, nextMiddleware) =>
+        {
+            if (context.Request.Headers.TryGetValue(Header, out var ip))
+                context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(ip.Single()!);
+            return nextMiddleware(context);
+        });
+        next(app);
+    };
 }

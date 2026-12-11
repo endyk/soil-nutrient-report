@@ -75,7 +75,7 @@ Request flow (saving a report):
 |---|---|
 | `200` | Checked summary |
 | `400` | Invalid request (same field errors as calculate) |
-| `429` | `Too many summary requests, try again in a minute` (per-IP fixed window, `RateLimit:Explain` in appsettings) |
+| `429` | `Too many summary requests, try again in a minute` (one global budget for the route, fixed window, `RateLimit:ExplainBudget` in appsettings) |
 | `502` | `summary failed number check: <number>`; the summary is discarded |
 | `503` | `AI summary is not configured: set ANTHROPIC_API_KEY` |
 
@@ -237,7 +237,7 @@ The four tools are `calculate_report`, `save_report`, `list_reports` and `get_re
 | Rounding | At the response edge only | In the calculator | Full precision inside; one place that decides cents |
 | SQL network | Public endpoint, Entra-only auth, Azure-services rule | VNet + private endpoint, public access off | Keeps the sample deployable on a Consumption environment; the production path is the private endpoint with migrations run as a Container Apps job inside the VNet |
 | AI summary | The model writes, a pure check verifies every number | Let the model calculate, or trust its text | Money figures come only from the calculator; an invented number fails loudly instead of reaching the page |
-| Explain route | Rate-limited per client IP (5 a minute, configurable); the model sees computed fields only | No limit; send the whole report | Each call is a paid model call and the route is unauthenticated; in production it would also sit behind auth, and the limit would key on the forwarded client IP |
+| Explain route | A global budget cap (5 a minute, configurable); the model sees computed fields only | No limit; send the whole report | Each call is a paid model call and the route is unauthenticated. The cap protects the spend; per-user limits belong at the public edge (gateway or front door) together with sign-in |
 | Local SQL | azure-sql-edge (multi-arch) | SQL Server 2022 image | Runs on ARM laptops; CI uses SQL Server 2022 on x64 |
 
 ## Project structure

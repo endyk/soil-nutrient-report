@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
@@ -8,20 +7,6 @@ using SoilReport.Infrastructure;
 
 namespace SoilReport.Tests.Api;
 
-/// <summary>Gives every request the same loopback client address, as Kestrel would.</summary>
-internal sealed class FixedRemoteIpStartupFilter : IStartupFilter
-{
-    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-    {
-        app.Use((context, nextMiddleware) =>
-        {
-            context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
-            return nextMiddleware(context);
-        });
-        next(app);
-    };
-}
-
 /// <summary>For endpoints that never touch the database (calculate, validation, health). The connection string is never opened.</summary>
 public sealed class CalculateOnlyFactory : WebApplicationFactory<Program>
 {
@@ -30,8 +15,6 @@ public sealed class CalculateOnlyFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:SoilReport", "Server=never-connected;Database=none");
         // Pins "no key": an ANTHROPIC_API_KEY in the developer's environment must not leak into the tests.
         builder.UseSetting("Anthropic:ApiKey", "");
-        // TestServer has no socket, so no remote IP; the explain rate limiter partitions by it.
-        builder.ConfigureServices(s => s.AddTransient<IStartupFilter, FixedRemoteIpStartupFilter>());
     }
 }
 
