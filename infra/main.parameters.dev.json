@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "baseName": { "value": "soilreport" },
+    "environmentName": { "value": "dev" },
+    "resourceGroupName": { "value": "rg-soil-nutrient-report-dev" },
+    "location": { "value": "eastus" },
+    "webMinReplicas": { "value": 0 },
+    "sqlEntraAdminLogin": { "value": "REPLACE-WITH-ENTRA-GROUP-DISPLAY-NAME" },
+    "sqlEntraAdminObjectId": { "value": "00000000-0000-0000-0000-000000000000" },
+    "sqlEntraAdminType": { "value": "Group" },
+    "deployerPrincipalId": { "value": "00000000-0000-0000-0000-000000000000" }
+  }
+}
