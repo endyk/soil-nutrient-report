@@ -16,4 +16,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Content Update="prices.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

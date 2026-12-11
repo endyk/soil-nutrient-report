@@ -1,0 +1,9 @@
+{
+  "currency": "USD",
+  "note": "Synthetic, illustrative prices. Not market data.",
+  "pricesPerPound": {
+    "Nitrogen": 0.60,
+    "Phosphorus": 0.80,
+    "Potassium": 0.45
+  }
+}
