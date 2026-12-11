@@ -1,6 +1,33 @@
+# Local development stack. The SQL password below is a throwaway for this compose file only (dev-only, never used elsewhere).
+# SQL_IMAGE: azure-sql-edge is multi-arch (runs on ARM laptops). On x64 you can use mcr.microsoft.com/mssql/server:2022-latest.
 services:
+  sql:
+    image: ${SQL_IMAGE:-mcr.microsoft.com/azure-sql-edge:latest}
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: Dev-only-Passw0rd!
+    ports:
+      - "1433:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "(echo > /dev/tcp/localhost/1433) >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: ./api
+      target: migrator
+    environment:
+      ConnectionStrings__SoilReport: Server=sql,1433;Database=SoilReport;User Id=sa;Password=Dev-only-Passw0rd!;TrustServerCertificate=True;Encrypt=False
+    depends_on:
+      sql:
+        condition: service_healthy
+
   api:
     build: ./api
+    environment:
+      ConnectionStrings__SoilReport: Server=sql,1433;Database=SoilReport;User Id=sa;Password=Dev-only-Passw0rd!;TrustServerCertificate=True;Encrypt=False
     ports:
       - "8081:8080"
     healthcheck:
@@ -8,6 +35,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   web:
     build: ./web
