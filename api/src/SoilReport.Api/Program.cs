@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Anthropic;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using SoilReport.Api.Contracts;
@@ -17,6 +19,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ValidationExceptionHandler>();
 builder.Services.AddExceptionHandler<BadRequestExceptionHandler>();
+builder.Services.AddExceptionHandler<ExplainExceptionHandler>();
 
 var referenceDataPath = builder.Configuration["ReferenceData:FilePath"]
     ?? throw new InvalidOperationException("Configuration 'ReferenceData:FilePath' is required.");
@@ -32,6 +35,18 @@ var sqlConnection = builder.Configuration.GetConnectionString("SoilReport")
     ?? throw new InvalidOperationException("Connection string 'SoilReport' (ConnectionStrings__SoilReport) is required.");
 builder.Services.AddDbContext<SoilReportDbContext>(o => o.UseSqlServer(sqlConnection));
 builder.Services.AddSingleton(TimeProvider.System);
+
+// The AI explanation is optional: without a key the app runs and only POST /api/reports/explain answers 503.
+var anthropicKey = builder.Configuration["Anthropic:ApiKey"] ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+if (string.IsNullOrWhiteSpace(anthropicKey))
+{
+    builder.Services.AddSingleton<IReportExplainer, UnconfiguredReportExplainer>();
+}
+else
+{
+    builder.Services.AddSingleton<IAnthropicClient>(_ => new AnthropicClient { ApiKey = anthropicKey });
+    builder.Services.AddSingleton<IReportExplainer, ClaudeReportExplainer>();
+}
 builder.Services.AddScoped<IReportRepository, EfReportRepository>();
 builder.Services.AddScoped<SoilReportService>();
 
@@ -57,6 +72,18 @@ app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
 // Calculate only: nothing is persisted.
 app.MapPost("/api/reports", (ReportRequest request, SoilReportService service) =>
     Results.Ok(ReportResponse.From(service.Generate(request))));
+
+// Explain: recompute server-side (client numbers are never trusted), ask the model to explain it, and reject any
+// summary that states a number the report does not contain. Nothing is persisted.
+app.MapPost("/api/reports/explain", async (ReportRequest request, SoilReportService service, IReportExplainer explainer, CancellationToken ct) =>
+{
+    var report = ReportResponse.From(service.Generate(request));
+    var reportJson = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
+    var explanation = await explainer.ExplainAsync(reportJson, ct);
+    var unsupported = SummaryNumberCheck.FindUnsupportedNumbers(explanation.Summary, reportJson);
+    if (unsupported.Count > 0) throw new SummaryNumberCheckException(unsupported[0]);
+    return Results.Ok(new ExplainResponse(report, explanation.Summary, explanation.Model));
+});
 
 app.MapPost("/reports", async (ReportRequest request, SoilReportService service, CancellationToken ct) =>
 {

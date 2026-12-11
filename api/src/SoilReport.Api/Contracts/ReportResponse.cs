@@ -91,3 +91,5 @@ public sealed record ReportSummaryResponse(Guid Id, DateTimeOffset CreatedAt, st
     public static ReportSummaryResponse From(SavedReportSummary s) =>
         new(s.Id, s.CreatedAt, s.FieldName, s.Region, ReportResponse.Cents(s.TotalValue));
 }
+
+public sealed record ExplainResponse(ReportResponse Report, string Summary, string Model);

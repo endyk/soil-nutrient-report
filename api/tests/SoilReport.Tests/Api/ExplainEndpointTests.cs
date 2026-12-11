@@ -1,0 +1,109 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using SoilReport.Application;
+
+namespace SoilReport.Tests.Api;
+
+/// <summary>The explainer is faked at the boundary; everything else (calculation, check, problem mapping) is the real pipeline.</summary>
+public class ExplainEndpointTests
+{
+    private sealed class FakeExplainer(string summary) : IReportExplainer
+    {
+        public string? ReceivedReportJson { get; private set; }
+
+        public Task<ReportExplanation> ExplainAsync(string reportJson, CancellationToken cancellationToken)
+        {
+            ReceivedReportJson = reportJson;
+            return Task.FromResult(new ReportExplanation(summary, "fake-model"));
+        }
+    }
+
+    private static WebApplicationFactory<Program> WithExplainer(IReportExplainer explainer) =>
+        new CalculateOnlyFactory().WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            s.RemoveAll<IReportExplainer>();
+            s.AddSingleton(explainer);
+        }));
+
+    private static async Task<JsonElement> North80(HttpClient client)
+    {
+        var response = await client.GetAsync("/sample-fields/north-80");
+        response.EnsureSuccessStatusCode();
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task Explain_FaithfulSummary_Returns200WithReportSummaryAndModel()
+    {
+        var explainer = new FakeExplainer("North 80 holds about $6,470 of nutrient value: $1,904 in phosphorus and $4,512 in potassium over 80 acres.");
+        using var factory = WithExplainer(explainer);
+        var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/reports/explain", await North80(client));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(6_470.00m, root.GetProperty("report").GetProperty("totalValue").GetDecimal());
+        Assert.Contains("$6,470", root.GetProperty("summary").GetString());
+        Assert.Equal("fake-model", root.GetProperty("model").GetString());
+    }
+
+    [Fact]
+    public async Task Explain_GivesTheExplainerTheServerComputedReport()
+    {
+        var explainer = new FakeExplainer("Total $6,470.");
+        using var factory = WithExplainer(explainer);
+        var client = factory.CreateClient();
+
+        await client.PostAsJsonAsync("/api/reports/explain", await North80(client));
+
+        // The explainer saw the recomputed report (the request carries ppm readings, never a total).
+        var sent = JsonDocument.Parse(explainer.ReceivedReportJson!).RootElement;
+        Assert.Equal(6_470.00m, sent.GetProperty("totalValue").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Explain_InventedNumber_Returns502NamingTheNumber()
+    {
+        using var factory = WithExplainer(new FakeExplainer("North 80 is worth $9,999 in total."));
+        var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/reports/explain", await North80(client));
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("summary failed number check: 9,999", problem.GetProperty("title").GetString());
+        Assert.Equal(502, problem.GetProperty("status").GetInt32());
+    }
+
+    [Fact]
+    public async Task Explain_NoKeyConfigured_Returns503()
+    {
+        // The default factory has no Anthropic key: the real, unconfigured explainer is registered.
+        using var factory = new CalculateOnlyFactory();
+        var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/reports/explain", await North80(client));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("AI summary is not configured: set ANTHROPIC_API_KEY", problem.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Explain_InvalidRequest_Returns400BeforeCallingTheExplainer()
+    {
+        var explainer = new FakeExplainer("never used");
+        using var factory = WithExplainer(explainer);
+
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/reports/explain", new { fieldName = "" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(explainer.ReceivedReportJson);
+    }
+}

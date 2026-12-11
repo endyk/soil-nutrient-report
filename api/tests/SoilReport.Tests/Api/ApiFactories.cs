@@ -10,8 +10,12 @@ namespace SoilReport.Tests.Api;
 /// <summary>For endpoints that never touch the database (calculate, validation, health). The connection string is never opened.</summary>
 public sealed class CalculateOnlyFactory : WebApplicationFactory<Program>
 {
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
         builder.UseSetting("ConnectionStrings:SoilReport", "Server=never-connected;Database=none");
+        // Pins "no key": an ANTHROPIC_API_KEY in the developer's environment must not leak into the tests.
+        builder.UseSetting("Anthropic:ApiKey", "");
+    }
 }
 
 /// <summary>
