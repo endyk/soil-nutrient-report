@@ -9,7 +9,7 @@ Turn grid soil samples into an estimated value of the nutrients in a field: a la
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB)
 ![Azure Container Apps](https://img.shields.io/badge/Azure-Container%20Apps-0078D4)
 
-![The North 80 report: hindcast-adjusted nutrient rows, total, amortization and recent reports](docs/screenshot.png)
+![The North 80 report: hindcast-adjusted nutrient rows, total, amortization, the checked AI summary and recent reports](docs/screenshot.png)
 
 ## What it does
 
