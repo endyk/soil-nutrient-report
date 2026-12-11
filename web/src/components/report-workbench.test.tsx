@@ -104,7 +104,6 @@ describe("ReportWorkbench transient notes", () => {
   });
 
   const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
-  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
   it("the saved note unmounts when its fade ends", async () => {
     renderWorkbench();
