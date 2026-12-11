@@ -1,10 +1,29 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { prefersReducedMotion } from "@/lib/motion";
 import { formatPounds, formatPrice, formatSignedPounds, formatUsd } from "@/lib/format";
 import type { Report } from "@/lib/report-types";
 
-export function ReportTable({ report }: { report: Report }) {
+interface Props {
+  report: Report;
+  /** Each change after 0 scrolls the report to the top of the viewport and focuses its heading. */
+  revealKey: number;
+}
+
+export function ReportTable({ report, revealKey }: Props) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (revealKey === 0) return;
+    sectionRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+    headingRef.current?.focus({ preventScroll: true });
+  }, [revealKey]);
+
   return (
-    <section aria-labelledby="report-heading" className="rounded-lg border border-stone-300 bg-white p-6 shadow-sm">
-      <h2 id="report-heading" className="text-xl font-semibold text-stone-900">
+    <section ref={sectionRef} aria-labelledby="report-heading" className="scroll-mt-4 rounded-lg border border-stone-300 bg-white p-6 shadow-sm">
+      <h2 ref={headingRef} id="report-heading" tabIndex={-1} className="text-xl font-semibold text-stone-900 focus:outline-none">
         {report.fieldName}
       </h2>
       <p className="mt-1 text-sm text-stone-600">

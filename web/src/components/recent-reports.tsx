@@ -1,13 +1,27 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { formatUsd } from "@/lib/format";
 import type { ReportSummary } from "@/lib/report-types";
 
 interface Props {
   reports: ReportSummary[];
   activeId: string | null;
+  /** The report that was just saved: its row is lit, then fades back. */
+  highlightId: string | null;
   onOpen: (id: string) => void;
 }
 
-export function RecentReports({ reports, activeId, onOpen }: Props) {
+export function RecentReports({ reports, activeId, highlightId, onOpen }: Props) {
+  const [fadedId, setFadedId] = useState<string | null>(null);
+  const litId = highlightId !== fadedId ? highlightId : null;
+
+  useEffect(() => {
+    if (highlightId === null) return;
+    const fade = setTimeout(() => setFadedId(highlightId), 50);
+    return () => clearTimeout(fade);
+  }, [highlightId]);
+
   return (
     <section aria-labelledby="recent-heading" className="rounded-lg border border-stone-300 bg-white p-6 shadow-sm">
       <h2 id="recent-heading" className="text-lg font-semibold text-stone-900">Recent reports</h2>
@@ -16,7 +30,12 @@ export function RecentReports({ reports, activeId, onOpen }: Props) {
       ) : (
         <ul className="mt-3 divide-y divide-stone-200">
           {reports.map((r) => (
-            <li key={r.id} className="flex items-center justify-between gap-4 py-2 text-sm">
+            <li
+              key={r.id}
+              className={`flex items-center justify-between gap-4 px-2 py-2 text-sm ${
+                litId === r.id ? "bg-emerald-50" : "bg-transparent transition-colors duration-[1500ms] ease-out"
+              }`}
+            >
               <div>
                 <p className="font-medium text-stone-900">
                   {r.fieldName} <span className="font-normal text-stone-600">({r.region})</span>

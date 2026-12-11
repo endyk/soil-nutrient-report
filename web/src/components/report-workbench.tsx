@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { requestExplanation, type ExplainState } from "@/lib/explain-state";
 import { emptyForm, formFromInput, inputFromForm, type FormState } from "@/lib/form-state";
 import { parseFieldErrors, parseReport, parseReportInput, parseReportSummaries, parseSavedReport } from "@/lib/report-parsers";
 import type { FieldErrors, ReferenceOptions, Report, ReportInput, ReportSummary } from "@/lib/report-types";
+import { FadingNote } from "./fading-note";
 import { ExplainPanel } from "./explain-panel";
 import { RecentReports } from "./recent-reports";
-import { ReportForm } from "./report-form";
+import { ReportForm, type Note } from "./report-form";
 import { ReportTable } from "./report-table";
 
 type Status =
@@ -59,7 +60,12 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [explain, setExplain] = useState<ExplainState>({ kind: "idle" });
   const [recent, setRecent] = useState<ReportSummary[]>(initialRecent);
-  const [sampleNote, setSampleNote] = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState<Note | null>(null);
+  const [sampleNote, setSampleNote] = useState<Note | null>(null);
+  const [justSavedId, setJustSavedId] = useState<string | null>(null);
+  const [revealKey, setRevealKey] = useState(0);
+  const noteSeq = useRef(0);
+  const note = (text: string): Note => ({ id: ++noteSeq.current, text });
 
   const edit = (next: FormState) => {
     setSampleNote(null);
@@ -83,7 +89,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
       const sample = parseReportInput(await readJson(await fetch("/api/sample")));
       if (sample.acres === null) throw new Error("The sample has no acres.");
       setForm(formFromInput(sample, codes));
-      setSampleNote(`${sample.fieldName} sample loaded (${sample.acres} acres, ${sample.samples.length} samples). Choose Calculate report.`);
+      setSampleNote(note(`${sample.fieldName} sample loaded (${sample.acres} acres, ${sample.samples.length} samples). Choose Calculate report.`));
       setShown(null);
       setExplain({ kind: "idle" });
       setStatus({ kind: "idle" });
@@ -96,6 +102,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
   const calculate = () =>
     run(async () => {
       setSampleNote(null);
+      setSavedNote(null);
       const input = inputFromForm(form);
       const envelope = readKind(await readJson(await post("/api/report", input)));
       if (envelope.kind === "invalid") {
@@ -103,6 +110,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
         return;
       }
       setShown({ report: parseReport(envelope.body.report), savedId: null, input });
+      setRevealKey((k) => k + 1);
       setExplain({ kind: "idle" });
       setStatus({ kind: "idle" });
     });
@@ -119,6 +127,8 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
       setShown({ report: saved.report, savedId: saved.id, input });
       setExplain({ kind: "idle" });
       await refreshRecent();
+      setJustSavedId(saved.id);
+      setSavedNote(note(`Saved. ${saved.report.fieldName} is now in Recent reports.`));
       setStatus({ kind: "idle" });
     });
 
@@ -126,6 +136,8 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
     run(async () => {
       const saved = parseSavedReport(await readJson(await fetch(`/api/reports/${encodeURIComponent(id)}`)));
       setShown({ report: saved.report, savedId: saved.id, input: null });
+      setRevealKey((k) => k + 1);
+      setSavedNote(null);
       setExplain({ kind: "idle" });
       setStatus({ kind: "idle" });
     });
@@ -143,7 +155,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
 
   return (
     <div className="space-y-8">
-      <ReportForm options={options} form={form} errors={errors} busy={busy} sampleNote={sampleNote} onChange={edit} onSubmit={calculate} onLoadSample={loadSample} />
+      <ReportForm options={options} form={form} errors={errors} busy={busy} sampleNote={sampleNote} onSampleNoteExpire={() => setSampleNote(null)} onChange={edit} onSubmit={calculate} onLoadSample={loadSample} />
 
       <div aria-live="polite" className="space-y-4">
         {status.kind === "invalid" && (
@@ -170,7 +182,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
         )}
         {shown !== null && (
           <>
-            <ReportTable report={shown.report} />
+            <ReportTable report={shown.report} revealKey={revealKey} />
             {explainInput !== null && <ExplainPanel state={explain} onExplain={() => explainReport(explainInput)} />}
             <div className="flex items-center gap-4">
               <button
@@ -181,13 +193,13 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
               >
                 {shown.savedId === null ? "Save report" : "Saved"}
               </button>
-              {shown.savedId !== null && <p className="text-sm text-stone-700">Saved as <span className="font-mono">{shown.savedId}</span></p>}
+              {savedNote !== null && <FadingNote key={savedNote.id} text={savedNote.text} className="text-sm text-stone-700" onExpire={() => setSavedNote(null)} />}
             </div>
           </>
         )}
       </div>
 
-      <RecentReports reports={recent} activeId={shown?.savedId ?? null} onOpen={open} />
+      <RecentReports reports={recent} activeId={shown?.savedId ?? null} highlightId={justSavedId} onOpen={open} />
     </div>
   );
 }

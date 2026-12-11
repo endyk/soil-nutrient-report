@@ -1,15 +1,23 @@
 "use client";
 
 import type { FormEvent } from "react";
+import { FadingNote } from "./fading-note";
 import { emptyHistory, emptySample, type FormState } from "@/lib/form-state";
 import type { FieldErrors, ReferenceOptions } from "@/lib/report-types";
+
+/** A transient status line; a new `id` restarts its timer. */
+export interface Note {
+  id: number;
+  text: string;
+}
 
 interface Props {
   options: ReferenceOptions;
   form: FormState;
   errors: FieldErrors;
   busy: boolean;
-  sampleNote: string | null;
+  sampleNote: Note | null;
+  onSampleNoteExpire: () => void;
   onChange: (form: FormState) => void;
   onSubmit: () => void;
   onLoadSample: () => void;
@@ -70,7 +78,7 @@ function LabelledField({ label, errorKey, errors, children }: { label: string; e
   );
 }
 
-export function ReportForm({ options, form, errors, busy, sampleNote, onChange, onSubmit, onLoadSample }: Props) {
+export function ReportForm({ options, form, errors, busy, sampleNote, onSampleNoteExpire, onChange, onSubmit, onLoadSample }: Props) {
   const codes = options.nutrients.map((n) => n.code);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => onChange({ ...form, [key]: value });
 
@@ -88,7 +96,7 @@ export function ReportForm({ options, form, errors, busy, sampleNote, onChange, 
         </button>
       </div>
       {sampleNote !== null && (
-        <p role="status" className="-mt-4 text-sm text-emerald-800">{sampleNote}</p>
+        <FadingNote key={sampleNote.id} text={sampleNote.text} className="-mt-4 text-sm text-emerald-800" onExpire={onSampleNoteExpire} />
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
