@@ -74,13 +74,13 @@ app.MapPost("/api/reports", (ReportRequest request, SoilReportService service) =
     Results.Ok(ReportResponse.From(service.Generate(request))));
 
 // Explain: recompute server-side (client numbers are never trusted), ask the model to explain it, and reject any
-// summary that states a number the report does not contain. Nothing is persisted.
+// summary that states a number the model was not shown. The model sees computed fields only (no field name). Nothing is persisted.
 app.MapPost("/api/reports/explain", async (ReportRequest request, SoilReportService service, IReportExplainer explainer, CancellationToken ct) =>
 {
     var report = ReportResponse.From(service.Generate(request));
-    var reportJson = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
-    var explanation = await explainer.ExplainAsync(reportJson, ct);
-    var unsupported = SummaryNumberCheck.FindUnsupportedNumbers(explanation.Summary, reportJson);
+    var modelInputJson = JsonSerializer.Serialize(ExplainInput.From(report), JsonSerializerOptions.Web);
+    var explanation = await explainer.ExplainAsync(modelInputJson, ct);
+    var unsupported = SummaryNumberCheck.FindUnsupportedNumbers(explanation.Summary, modelInputJson);
     if (unsupported.Count > 0) throw new SummaryNumberCheckException(unsupported[0]);
     return Results.Ok(new ExplainResponse(report, explanation.Summary, explanation.Model));
 });

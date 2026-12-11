@@ -93,3 +93,23 @@ public sealed record ReportSummaryResponse(Guid Id, DateTimeOffset CreatedAt, st
 }
 
 public sealed record ExplainResponse(ReportResponse Report, string Summary, string Model);
+
+/// <summary>
+/// What the model is shown: computed fields only. The field name and every other user-typed string stay out, so the prompt
+/// cannot carry user-written instructions and the number check cannot be fed a figure through text. Region and nutrient
+/// names are safe: the request validator only accepts values from the reference data.
+/// </summary>
+public sealed record ExplainInput(
+    string Region,
+    decimal Acres,
+    DateOnly AcquisitionDate,
+    DateOnly SampledOn,
+    bool HistoryMissing,
+    IReadOnlyList<NutrientLineResponse> Lines,
+    decimal TotalValue,
+    IReadOnlyList<string> Warnings,
+    AmortizationResponse Amortization)
+{
+    public static ExplainInput From(ReportResponse r) =>
+        new(r.Region, r.Acres, r.AcquisitionDate, r.SampledOn, r.HistoryMissing, r.Lines, r.TotalValue, r.Warnings, r.Amortization);
+}
