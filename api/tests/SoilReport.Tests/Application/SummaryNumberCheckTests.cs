@@ -93,4 +93,26 @@ public class SummaryNumberCheckTests
     {
         Assert.ThrowsAny<Exception>(() => SummaryNumberCheck.FindUnsupportedNumbers("Anything 1.", "not json"));
     }
+
+    [Fact]
+    public void NumbersThatAppearOnlyInUserSuppliedStrings_AreNotSupported()
+    {
+        // A field named "Field 999999" must not make 999999 a number the summary may state.
+        const string report = """
+            { "fieldName": "Field 999999", "region": "Zone 7", "acres": 80, "totalValue": 6470.00,
+              "lines": [ { "nutrient": "N", "note": "see item 42", "value": 0 } ] }
+            """;
+
+        Assert.Equal(["999999"], SummaryNumberCheck.FindUnsupportedNumbers("Field 999999 is worth $6,470.", report));
+        Assert.Equal(["7"], SummaryNumberCheck.FindUnsupportedNumbers("Zone 7 is worth $6,470.", report));
+        Assert.Equal(["42"], SummaryNumberCheck.FindUnsupportedNumbers("Item 42 is worth $6,470.", report));
+    }
+
+    [Fact]
+    public void ComputedDates_StillSupportTheirParts()
+    {
+        const string report = """{ "acquisitionDate": "2022-03-09", "fieldName": "Plain" }""";
+
+        Assert.Empty(SummaryNumberCheck.FindUnsupportedNumbers("Acquired on day 9 of month 3 in 2022.", report));
+    }
 }
