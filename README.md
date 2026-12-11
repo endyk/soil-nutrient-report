@@ -102,6 +102,8 @@ docker compose up --build
 
 Open <http://localhost:3000>, choose **Load North 80 sample**, **Calculate report**, then **Save report**. The saved report appears under Recent reports. The API is at <http://localhost:8081> (`/health`, `/openapi/v1.json`).
 
+Optional: to try **Explain this report**, start with your own key: `ANTHROPIC_API_KEY=<your-key> docker compose up --build`. Without a key, everything else works and the button says how to enable it.
+
 <details>
 <summary>Per-project development commands</summary>
 
