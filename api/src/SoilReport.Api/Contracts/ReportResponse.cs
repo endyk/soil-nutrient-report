@@ -44,13 +44,13 @@ public sealed record ReportResponse(
         return new ReportResponse(
             report.FieldName,
             report.Region,
-            report.Acres,
+            Plain(report.Acres),
             report.AcquisitionDate,
             report.SampledOn,
             report.HistoryMissing,
             report.Lines.Select(l => new NutrientLineResponse(
                 l.Nutrient, l.Name, Pounds(l.CurrentPoundsPerAcre), Pounds(l.AdjustmentPoundsPerAcre), Pounds(l.PoundsPerAcreAtAcquisition),
-                Pounds(l.BaselinePoundsPerAcre), Pounds(l.ExcessPoundsPerAcre), Pounds(l.ExcessTotalPounds), l.PricePerPound,
+                Pounds(l.BaselinePoundsPerAcre), Pounds(l.ExcessPoundsPerAcre), Pounds(l.ExcessTotalPounds), Plain(l.PricePerPound),
                 l.PriceEffectiveDate, Cents(l.Value), l.Note)).ToList(),
             total,
             report.HistoryMissing ? [HistoryMissingWarning] : [],
@@ -74,8 +74,11 @@ public sealed record ReportResponse(
         return entries;
     }
 
-    private static decimal Cents(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
-    private static decimal Pounds(decimal value) => Math.Round(value, 4, MidpointRounding.AwayFromZero);
+    public static decimal Cents(decimal value) => Plain(Math.Round(value, 2, MidpointRounding.AwayFromZero));
+    private static decimal Pounds(decimal value) => Plain(Math.Round(value, 4, MidpointRounding.AwayFromZero));
+
+    /// <summary>Drops trailing zeros so a value computed in memory and the same value read back from SQL serialize identically.</summary>
+    public static decimal Plain(decimal value) => value / 1.0000000000000000000000000000m;
 }
 
 public sealed record SavedReportResponse(Guid Id, DateTimeOffset CreatedAt, ReportResponse Report)
@@ -86,5 +89,5 @@ public sealed record SavedReportResponse(Guid Id, DateTimeOffset CreatedAt, Repo
 public sealed record ReportSummaryResponse(Guid Id, DateTimeOffset CreatedAt, string FieldName, string Region, decimal TotalValue)
 {
     public static ReportSummaryResponse From(SavedReportSummary s) =>
-        new(s.Id, s.CreatedAt, s.FieldName, s.Region, Math.Round(s.TotalValue, 2, MidpointRounding.AwayFromZero));
+        new(s.Id, s.CreatedAt, s.FieldName, s.Region, ReportResponse.Cents(s.TotalValue));
 }
