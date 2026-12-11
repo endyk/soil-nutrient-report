@@ -42,7 +42,7 @@ Per project, without Docker Compose:
 # API (needs the .NET 10 SDK, or run via the dotnet SDK Docker image)
 cd api && dotnet run --project src/SoilReport.Api
 # Web (Node 22)
-cd web && npm ci && API_BASE_URL=http://localhost:5000 npm run dev
+cd web && npm ci && API_BASE_URL=http://localhost:5163 npm run dev
 ```
 
 Try the API directly:
