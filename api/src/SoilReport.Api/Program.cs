@@ -77,13 +77,6 @@ builder.Services.AddRateLimiter(o =>
     };
 });
 
-const string WebCorsPolicy = "web";
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
-builder.Services.AddCors(o => o.AddPolicy(WebCorsPolicy, p =>
-{
-    if (allowedOrigins.Length > 0) p.WithOrigins(allowedOrigins).AllowAnyHeader().WithMethods("GET", "POST");
-}));
-
 var app = builder.Build();
 
 // Fail at startup, not on the first request, if reference data or sample fields are missing or incomplete.
@@ -91,7 +84,6 @@ app.Services.GetRequiredService<IReferenceDataProvider>();
 app.Services.GetRequiredService<SampleFields>();
 
 app.UseExceptionHandler();
-app.UseCors(WebCorsPolicy);
 app.UseRateLimiter();
 
 app.MapOpenApi();

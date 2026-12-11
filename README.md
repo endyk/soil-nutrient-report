@@ -209,7 +209,7 @@ infra/scripts/rollback.sh <resource-group> soilreport-web <previous-revision>
 
 ## AI-assisted engineering
 
-- **A written loop.** Plan, test first, small generated commits, human review of every line, CI gates, then an AI second reader. Details and known limits: [AI-SDLC.md](AI-SDLC.md).
+- **A written loop.** Plan, test first, small generated commits, a human reviews every change before merge, with an independent AI validator on every round, CI gates, then an AI second reader. Details and known limits: [AI-SDLC.md](AI-SDLC.md).
 - **Conventions in the repo.** [.claude/CLAUDE.md](.claude/CLAUDE.md) holds the rules every session starts from (layering, no `any`, no fallbacks, derive rather than store). A skill walks through adding a nutrient end to end ([.claude/skills/add-nutrient](.claude/skills/add-nutrient/SKILL.md)), and a hook blocks edits to `.env` files.
 - **AI in the product, with a guard.** The report explanation is written by Claude but never calculates: a pure number check rejects any summary that states a figure the report does not contain ([SummaryNumberCheck](api/src/SoilReport.Application/SummaryNumberCheck.cs)).
 - **AI review on PRs.** [claude-review.yml](.github/workflows/claude-review.yml) reads the diff against those conventions and comments. It never approves or merges.
@@ -263,8 +263,8 @@ docker-compose.yml          sql, migrate, api, web
 - Ranchland adjustments (stocking rates), more regions and a real price source.
 - Authentication, per-user reports and a field catalogue.
 - Browser end-to-end tests in CI (the outcome is checked in a headless browser by hand today).
-- A custom domain, a WAF and private networking for SQL and Key Vault.
-- A private endpoint for Azure SQL (public access off), with migrations run as a Container Apps job inside the VNet, replacing the Azure-services firewall rule.
+- A custom domain and a WAF.
+- Private networking: a private endpoint for Azure SQL (public access off) and for Key Vault, with migrations run as a Container Apps job inside the VNet, replacing the Azure-services firewall rule.
 
 ## License
 

@@ -7,7 +7,7 @@ We use Claude Code to write a large share of this repository. The rules below ar
 1. **Plan.** A person writes the goal and the acceptance check in plain terms ("the North 80 sample field gives these per-nutrient rows and a $6,470.00 total"). The AI proposes an approach and asks about anything unclear. We push back on anything bigger than the task needs.
 2. **Test first.** The first thing we ask for is a failing test that describes the behaviour. We run it and watch it fail for the right reason. This pins down what "correct" means before any generated code exists, so the code has to meet our definition rather than define it.
 3. **Generate.** The AI writes the smallest change that makes the test pass, in small commits. Conventions live in `.claude/CLAUDE.md`, so every session starts from the same rules (layering, no `any`, no fallbacks, no secrets).
-4. **Human review.** A person reads every line of the diff before it merges. We are looking for what tests miss: wrong assumptions, needless abstraction, unclear names, behaviour nobody asked for.
+4. **Human review.** A human reviews every change before it merges, and an independent AI validator reviews every round. We are looking for what tests miss: wrong assumptions, needless abstraction, unclear names, behaviour nobody asked for.
 5. **CI gates.** Build, tests, lint, type checks, and Docker image builds must pass. Nothing merges on red.
 6. **AI review as a second reader.** On each pull request a separate Claude run reads the diff against the same conventions and leaves comments. It never approves and never merges. Its job is to catch what a tired human reviewer might miss, and its comments are evidence for the human, not a verdict.
 
