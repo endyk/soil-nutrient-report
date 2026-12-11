@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { requestExplanation, type ExplainState } from "@/lib/explain-state";
 import { emptyForm, formFromInput, inputFromForm, type FormState } from "@/lib/form-state";
 import { parseFieldErrors, parseReport, parseReportInput, parseReportSummaries, parseSavedReport } from "@/lib/report-parsers";
-import type { FieldErrors, ReferenceOptions, Report, ReportSummary } from "@/lib/report-types";
+import type { FieldErrors, ReferenceOptions, Report, ReportInput, ReportSummary } from "@/lib/report-types";
+import { ExplainPanel } from "./explain-panel";
 import { RecentReports } from "./recent-reports";
 import { ReportForm } from "./report-form";
 import { ReportTable } from "./report-table";
@@ -18,6 +20,8 @@ interface Shown {
   report: Report;
   /** Set once the report is saved (or when it was opened from Recent reports). */
   savedId: string | null;
+  /** The request that produced `report`, which the server recomputes to explain it. Null for a report opened from Recent reports (only its computed lines are stored). */
+  input: ReportInput | null;
 }
 
 interface Props {
@@ -53,6 +57,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
   const [form, setForm] = useState<FormState>(() => emptyForm(options.regions[0] ?? "", codes));
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [shown, setShown] = useState<Shown | null>(null);
+  const [explain, setExplain] = useState<ExplainState>({ kind: "idle" });
   const [recent, setRecent] = useState<ReportSummary[]>(initialRecent);
 
   const errors: FieldErrors = status.kind === "invalid" ? status.errors : {};
@@ -72,6 +77,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
       const sample = parseReportInput(await readJson(await fetch("/api/sample")));
       setForm(formFromInput(sample, codes));
       setShown(null);
+      setExplain({ kind: "idle" });
       setStatus({ kind: "idle" });
     });
 
@@ -81,24 +87,28 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
 
   const calculate = () =>
     run(async () => {
-      const envelope = readKind(await readJson(await post("/api/report", inputFromForm(form))));
+      const input = inputFromForm(form);
+      const envelope = readKind(await readJson(await post("/api/report", input)));
       if (envelope.kind === "invalid") {
         setStatus({ kind: "invalid", errors: parseFieldErrors({ errors: envelope.body.errors }) });
         return;
       }
-      setShown({ report: parseReport(envelope.body.report), savedId: null });
+      setShown({ report: parseReport(envelope.body.report), savedId: null, input });
+      setExplain({ kind: "idle" });
       setStatus({ kind: "idle" });
     });
 
   const save = () =>
     run(async () => {
-      const envelope = readKind(await readJson(await post("/api/reports", inputFromForm(form))));
+      const input = inputFromForm(form);
+      const envelope = readKind(await readJson(await post("/api/reports", input)));
       if (envelope.kind === "invalid") {
         setStatus({ kind: "invalid", errors: parseFieldErrors({ errors: envelope.body.errors }) });
         return;
       }
       const saved = parseSavedReport(envelope.body.saved);
-      setShown({ report: saved.report, savedId: saved.id });
+      setShown({ report: saved.report, savedId: saved.id, input });
+      setExplain({ kind: "idle" });
       await refreshRecent();
       setStatus({ kind: "idle" });
     });
@@ -106,9 +116,21 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
   const open = (id: string) =>
     run(async () => {
       const saved = parseSavedReport(await readJson(await fetch(`/api/reports/${encodeURIComponent(id)}`)));
-      setShown({ report: saved.report, savedId: saved.id });
+      setShown({ report: saved.report, savedId: saved.id, input: null });
+      setExplain({ kind: "idle" });
       setStatus({ kind: "idle" });
     });
+
+  const explainReport = async (input: ReportInput) => {
+    setExplain({ kind: "loading" });
+    try {
+      setExplain(await requestExplanation(input));
+    } catch (error) {
+      setExplain({ kind: "failed", title: error instanceof Error ? error.message : "Request failed." });
+    }
+  };
+
+  const explainInput = shown?.input ?? null;
 
   return (
     <div className="space-y-8">
@@ -140,6 +162,7 @@ export function ReportWorkbench({ options, initialRecent }: Props) {
         {shown !== null && (
           <>
             <ReportTable report={shown.report} />
+            {explainInput !== null && <ExplainPanel state={explain} onExplain={() => explainReport(explainInput)} />}
             <div className="flex items-center gap-4">
               <button
                 type="button"

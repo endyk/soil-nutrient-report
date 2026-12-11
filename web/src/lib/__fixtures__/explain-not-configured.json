@@ -1,0 +1,5 @@
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.6.4",
+  "title": "AI summary is not configured: set ANTHROPIC_API_KEY",
+  "status": 503
+}

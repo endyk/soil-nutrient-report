@@ -89,3 +89,10 @@ export interface ReportInput {
 
 /** Keys are JSON paths such as `acres` or `samples[0].ppm.N`, exactly as the API reports them. */
 export type FieldErrors = Record<string, string[]>;
+
+/** POST /api/reports/explain: the report the server recomputed, the checked summary, and the model that wrote it. */
+export interface Explanation {
+  report: Report;
+  summary: string;
+  model: string;
+}

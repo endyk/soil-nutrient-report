@@ -1,15 +1,21 @@
 import {
+  parseExplanation,
   parseFieldErrors,
+  parseProblemTitle,
   parseReferenceOptions,
   parseReport,
   parseReportInput,
   parseReportSummaries,
   parseSavedReport,
 } from "./report-parsers";
-import type { FieldErrors, ReferenceOptions, Report, ReportInput, ReportSummary, SavedReport } from "./report-types";
+import type { Explanation, FieldErrors, ReferenceOptions, Report, ReportInput, ReportSummary, SavedReport } from "./report-types";
 
 export type CalculateResult = { kind: "ok"; report: Report } | { kind: "invalid"; errors: FieldErrors };
 export type SaveResult = { kind: "ok"; saved: SavedReport } | { kind: "invalid"; errors: FieldErrors };
+export type ExplainResult =
+  | { kind: "ok"; explanation: Explanation }
+  | { kind: "invalid"; errors: FieldErrors }
+  | { kind: "problem"; title: string };
 export type GetResult = { kind: "ok"; saved: SavedReport } | { kind: "not-found" };
 
 type Fetch = typeof fetch;
@@ -39,6 +45,15 @@ export async function saveReport(input: ReportInput, apiBaseUrl: string, fetchIm
   if (response.status === 201) return { kind: "ok", saved: parseSavedReport(await response.json()) };
   if (response.status === 400) return { kind: "invalid", errors: parseFieldErrors(await response.json()) };
   throw unexpected("Save", response);
+}
+
+export async function explainReport(input: ReportInput, apiBaseUrl: string, fetchImpl: Fetch = fetch): Promise<ExplainResult> {
+  const response = await postJson(`${apiBaseUrl}/api/reports/explain`, input, fetchImpl);
+  if (response.status === 200) return { kind: "ok", explanation: parseExplanation(await response.json()) };
+  if (response.status === 400) return { kind: "invalid", errors: parseFieldErrors(await response.json()) };
+  // 502: the summary failed the number check. 503: no Anthropic key. Both carry a ProblemDetails title meant for the user.
+  if (response.status === 502 || response.status === 503) return { kind: "problem", title: parseProblemTitle(await response.json()) };
+  throw unexpected("Explain", response);
 }
 
 export async function listReports(apiBaseUrl: string, fetchImpl: Fetch = fetch): Promise<ReportSummary[]> {

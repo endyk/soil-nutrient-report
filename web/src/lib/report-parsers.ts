@@ -12,6 +12,7 @@ import {
 } from "./readers";
 import type {
   AmortizationEntry,
+  Explanation,
   FieldErrors,
   HistoryInput,
   NutrientLine,
@@ -66,6 +67,16 @@ export function parseReport(body: unknown): Report {
     },
     disclaimer: readString(r, "disclaimer"),
   };
+}
+
+export function parseExplanation(body: unknown): Explanation {
+  const r = readRecord(body, "The explanation");
+  return { report: parseReport(r.report), summary: readString(r, "summary"), model: readString(r, "model") };
+}
+
+/** A 502 or 503 from the explain endpoint is RFC 7807 ProblemDetails; the title is what the user is shown. */
+export function parseProblemTitle(body: unknown): string {
+  return readString(readRecord(body, "The problem response"), "title");
 }
 
 export function parseSavedReport(body: unknown): SavedReport {
