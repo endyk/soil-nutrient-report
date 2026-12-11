@@ -1,81 +1,67 @@
 name: Deploy to Azure Container Apps
 
-# Manual only. Needs the OIDC setup described in README.md ("Deploy to Azure").
+# Manual only, and only from main. Build once, deploy to dev, then to production after a reviewer approves
+# the `production` GitHub environment. Setup (OIDC, environments, SQL user): README.md, "Deployment".
 on:
   workflow_dispatch:
-    inputs:
-      resource-group:
-        description: Resource group to deploy into (created if missing)
-        default: rg-soil-nutrient-report
-        required: true
-      location:
-        description: Azure region
-        default: eastus
-        required: true
 
 permissions:
-  id-token: write # request the OIDC token for azure/login
   contents: read
 
 concurrency:
   group: deploy-azure
   cancel-in-progress: false
 
-env:
-  RESOURCE_GROUP: ${{ inputs.resource-group }}
-  LOCATION: ${{ inputs.location }}
-  TAG: ${{ github.sha }}
-
 jobs:
-  deploy:
+  build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Azure login (OIDC, no stored secret)
-        uses: azure/login@v3
+      - name: Build images once
+        run: |
+          set -euo pipefail
+          docker build --tag "soil-api:${GITHUB_SHA}" ./api
+          docker build --tag "soil-web:${GITHUB_SHA}" ./web
+          mkdir -p artifacts
+          docker save "soil-api:${GITHUB_SHA}" | gzip > artifacts/soil-api.tar.gz
+          docker save "soil-web:${GITHUB_SHA}" | gzip > artifacts/soil-web.tar.gz
+
+      - uses: actions/setup-dotnet@v6
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          dotnet-version: 10.0.x
 
-      - name: Ensure resource group
-        run: az group create --name "$RESOURCE_GROUP" --location "$LOCATION" --output none
-
-      # Pass 1: registry, monitoring and environment, so there is somewhere to push images.
-      - name: Deploy infrastructure (no apps yet)
-        id: infra
+      - name: Build EF Core migration bundle
+        working-directory: api
         run: |
           set -euo pipefail
-          az deployment group create \
-            --resource-group "$RESOURCE_GROUP" \
-            --template-file infra/main.bicep \
-            --parameters infra/main.parameters.json deployApps=false \
-            --query 'properties.outputs.registryName.value' --output tsv > registry.txt
-          echo "registry=$(cat registry.txt)" >> "$GITHUB_OUTPUT"
+          dotnet tool restore   # dotnet-ef is pinned in api/.config/dotnet-tools.json
+          dotnet ef migrations bundle \
+            --project src/SoilReport.Infrastructure \
+            --startup-project src/SoilReport.Infrastructure \
+            --self-contained -r linux-x64 \
+            --output ../artifacts/efbundle --force
 
-      - name: Build and push images (ACR Tasks)
-        run: |
-          set -euo pipefail
-          az acr build --registry "${{ steps.infra.outputs.registry }}" --image "soil-api:$TAG" ./api
-          az acr build --registry "${{ steps.infra.outputs.registry }}" --image "soil-web:$TAG" ./web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
 
-      # Pass 2: the two container apps, pinned to this commit's images.
-      - name: Deploy container apps
-        id: apps
-        run: |
-          set -euo pipefail
-          server="${{ steps.infra.outputs.registry }}.azurecr.io"
-          az deployment group create \
-            --resource-group "$RESOURCE_GROUP" \
-            --template-file infra/main.bicep \
-            --parameters infra/main.parameters.json deployApps=true \
-              apiImage="$server/soil-api:$TAG" webImage="$server/soil-web:$TAG" \
-            --query 'properties.outputs.webUrl.value' --output tsv > url.txt
-          echo "url=$(cat url.txt)" >> "$GITHUB_OUTPUT"
+  deploy-dev:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: dev
+    secrets: inherit
 
-      - name: Smoke test
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "${{ steps.apps.outputs.url }}/" > /dev/null
-          echo "Deployed: ${{ steps.apps.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
+  deploy-prod:
+    if: github.ref == 'refs/heads/main'
+    needs: deploy-dev
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: production
+    secrets: inherit

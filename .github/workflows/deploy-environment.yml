@@ -1,0 +1,162 @@
+name: Deploy one environment
+
+# Called by deploy-azure.yml. The GitHub environment name (dev | production) selects the OIDC federated
+# credential, the required reviewers (production) and infra/main.parameters.<environment>.json, which also
+# names the resource group. There is deliberately no resource-group input.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub environment and parameter file name (dev or production)
+        required: true
+        type: string
+
+permissions:
+  id-token: write # request the OIDC token for azure/login
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      PARAMS: infra/main.parameters.${{ inputs.environment }}.json
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-${{ github.sha }}
+          path: artifacts
+
+      - name: Azure login (OIDC, no stored secret)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Read target from the parameter file
+        id: target
+        run: |
+          set -euo pipefail
+          {
+            echo "rg=$(jq -er '.parameters.resourceGroupName.value' "$PARAMS")"
+            echo "location=$(jq -er '.parameters.location.value' "$PARAMS")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Ensure resource group
+        run: az group create --name "${{ steps.target.outputs.rg }}" --location "${{ steps.target.outputs.location }}" --output none
+
+      # Pass 1: registry, Key Vault, Azure SQL, environment. Apps come after the images exist.
+      - name: Deploy infrastructure (no apps yet)
+        id: infra
+        run: |
+          set -euo pipefail
+          az deployment group create \
+            --resource-group "${{ steps.target.outputs.rg }}" \
+            --template-file infra/main.bicep \
+            --parameters "$PARAMS" deployApps=false \
+            --query 'properties.outputs' --output json > outputs.json
+          {
+            echo "registry=$(jq -er '.registryName.value' outputs.json)"
+            echo "sqlserver=$(jq -er '.sqlServerName.value' outputs.json)"
+            echo "sqlfqdn=$(jq -er '.sqlServerFqdn.value' outputs.json)"
+            echo "sqldb=$(jq -er '.sqlDatabaseName.value' outputs.json)"
+            echo "api=$(jq -er '.apiAppName.value' outputs.json)"
+            echo "web=$(jq -er '.webAppName.value' outputs.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Push the images built in the build job
+        run: |
+          set -euo pipefail
+          registry="${{ steps.infra.outputs.registry }}"
+          az acr login --name "$registry"
+          server="${registry}.azurecr.io"
+          for image in soil-api soil-web; do
+            gunzip -c "artifacts/${image}.tar.gz" | docker load
+            docker tag "${image}:${SHA}" "${server}/${image}:${SHA}"
+            docker push "${server}/${image}:${SHA}"
+          done
+
+      # Migrations are applied here, never on app start. Keep them backward compatible (expand, then contract in a
+      # later release) because the previous revision keeps serving until the new one is healthy.
+      - name: Apply EF Core migrations
+        run: |
+          set -euo pipefail
+          rg="${{ steps.target.outputs.rg }}"
+          server="${{ steps.infra.outputs.sqlserver }}"
+          rule="runner-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ip="$(curl -fsS https://api.ipify.org)"
+          az sql server firewall-rule create -g "$rg" -s "$server" -n "$rule" --start-ip-address "$ip" --end-ip-address "$ip" --output none
+          cleanup() { az sql server firewall-rule delete -g "$rg" -s "$server" -n "$rule" --yes --output none; }
+          trap cleanup EXIT
+          chmod +x artifacts/efbundle
+          # Entra sign-in through the az login above; the service principal is a member of the SQL Entra admin group.
+          ./artifacts/efbundle --connection "Server=tcp:${{ steps.infra.outputs.sqlfqdn }},1433;Database=${{ steps.infra.outputs.sqldb }};Authentication=Active Directory Default;Encrypt=True"
+
+      # Pass 2: new revisions. The current 100% revision keeps its traffic; the new one starts at 0%.
+      - name: Deploy new revisions at 0% traffic
+        id: apps
+        run: |
+          set -euo pipefail
+          rg="${{ steps.target.outputs.rg }}"
+          suffix="r${SHA:0:7}${GITHUB_RUN_NUMBER}"
+          server="${{ steps.infra.outputs.registry }}.azurecr.io"
+
+          traffic_for() { # <app>: JSON traffic array, stable revision at 100 plus the latest at 0, or latest at 100 on first deploy
+            local stable
+            stable="$(az containerapp revision list -g "$rg" -n "$1" --query "[?properties.trafficWeight==\`100\`].name | [0]" -o tsv 2>/dev/null || true)"
+            if [[ -z "$stable" ]]; then
+              echo '[{"latestRevision":true,"weight":100}]'
+            else
+              echo "[{\"revisionName\":\"${stable}\",\"weight\":100},{\"latestRevision\":true,\"weight\":0,\"label\":\"candidate\"}]"
+            fi
+          }
+          api_traffic="$(traffic_for "${{ steps.infra.outputs.api }}")"
+          web_traffic="$(traffic_for "${{ steps.infra.outputs.web }}")"
+
+          az deployment group create \
+            --resource-group "$rg" \
+            --template-file infra/main.bicep \
+            --parameters "$PARAMS" deployApps=true revisionSuffix="$suffix" \
+              apiImage="$server/soil-api:${SHA}" webImage="$server/soil-web:${SHA}" \
+              apiTraffic="$api_traffic" webTraffic="$web_traffic" \
+            --query 'properties.outputs.webUrl.value' --output tsv > url.txt
+          {
+            echo "url=$(cat url.txt)"
+            echo "api_revision=${{ steps.infra.outputs.api }}--${suffix}"
+            echo "web_revision=${{ steps.infra.outputs.web }}--${suffix}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Health-check the new revisions (still 0% traffic)
+        run: |
+          set -euo pipefail
+          rg="${{ steps.target.outputs.rg }}"
+          # Readiness and liveness probes are GET /health on the API and GET /api/health on web; Healthy means they pass.
+          infra/scripts/wait-revision-healthy.sh "$rg" "${{ steps.infra.outputs.api }}" "${{ steps.apps.outputs.api_revision }}"
+          infra/scripts/wait-revision-healthy.sh "$rg" "${{ steps.infra.outputs.web }}" "${{ steps.apps.outputs.web_revision }}"
+
+      - name: Shift 100% traffic and deactivate old revisions
+        run: |
+          set -euo pipefail
+          rg="${{ steps.target.outputs.rg }}"
+          infra/scripts/shift-traffic.sh "$rg" "${{ steps.infra.outputs.api }}" "${{ steps.apps.outputs.api_revision }}"
+          infra/scripts/shift-traffic.sh "$rg" "${{ steps.infra.outputs.web }}" "${{ steps.apps.outputs.web_revision }}"
+
+      # The home page renders from the API, so a 200 here exercises web -> API -> Azure SQL end to end.
+      - name: Smoke test the public URL
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "${{ steps.apps.outputs.url }}/" > /dev/null
+          echo "${{ inputs.environment }}: ${{ steps.apps.outputs.url }} (revision ${{ steps.apps.outputs.web_revision }})" >> "$GITHUB_STEP_SUMMARY"
+
+      # A failed health check leaves the new revision at 0% traffic, so users never saw it. Switch it off.
+      - name: Deactivate the new revisions after a failure
+        if: failure() && steps.apps.outcome == 'success'
+        run: |
+          rg="${{ steps.target.outputs.rg }}"
+          az containerapp revision deactivate -g "$rg" -n "${{ steps.infra.outputs.api }}" --revision "${{ steps.apps.outputs.api_revision }}" --output none || true
+          az containerapp revision deactivate -g "$rg" -n "${{ steps.infra.outputs.web }}" --revision "${{ steps.apps.outputs.web_revision }}" --output none || true
