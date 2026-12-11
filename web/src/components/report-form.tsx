@@ -253,7 +253,7 @@ export function ReportForm({ options, form, errors, busy, sampleNote, onSampleNo
       <button
         type="submit"
         disabled={busy}
-        className="rounded bg-emerald-800 px-5 py-2 font-medium text-white hover:bg-emerald-900 focus:outline-2 focus:outline-offset-2 focus:outline-emerald-700 disabled:opacity-60 transition-[background-color,transform] duration-[160ms] ease-out active:scale-[0.97] motion-reduce:active:scale-100"
+        className={`rounded bg-emerald-800 px-5 py-2 font-medium text-white hover:bg-emerald-900 focus:outline-2 focus:outline-offset-2 focus:outline-emerald-700 disabled:opacity-60 ${PRESS}`}
       >
         {busy ? "Working..." : "Calculate report"}
       </button>

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@/lib/__fixtures__/animation-event-stub";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import north80Report from "@/lib/__fixtures__/north-80-report.json";
@@ -105,7 +106,7 @@ describe("ReportWorkbench transient notes", () => {
   const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
   const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
-  it("the saved note fades and unmounts after about 4s", async () => {
+  it("the saved note unmounts when its fade ends", async () => {
     renderWorkbench();
     fireEvent.click(screen.getByRole("button", { name: "Load North 80 sample" }));
     await settle();
@@ -115,33 +116,33 @@ describe("ReportWorkbench transient notes", () => {
     await settle();
     expect(screen.getByText("Saved. North 80 is now in Recent reports.")).toBeTruthy();
 
-    await advance(4300);
+    fireEvent.animationEnd(screen.getByText("Saved. North 80 is now in Recent reports."));
 
     expect(screen.queryByText("Saved. North 80 is now in Recent reports.")).toBeNull();
   });
 
-  it("the sample note fades and unmounts after about 4s", async () => {
+  it("the sample note unmounts when its fade ends", async () => {
     renderWorkbench();
     fireEvent.click(screen.getByRole("button", { name: "Load North 80 sample" }));
     await settle();
     expect(screen.getByRole("status")).toBeTruthy();
 
-    await advance(4300);
+    fireEvent.animationEnd(screen.getByRole("status"));
 
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("loading the sample again restarts the 4s", async () => {
+  it("loading the sample again restarts the note (fresh element, fresh animation)", async () => {
     renderWorkbench();
     fireEvent.click(screen.getByRole("button", { name: "Load North 80 sample" }));
     await settle();
-    await advance(3000);
+    const first = screen.getByRole("status");
     fireEvent.click(screen.getByRole("button", { name: "Load North 80 sample" }));
     await settle();
 
-    await advance(2000);
-
-    expect(screen.getByRole("status")).toBeTruthy();
+    const second = screen.getByRole("status");
+    expect(second).not.toBe(first);
+    expect(first.isConnected).toBe(false);
   });
 });
 

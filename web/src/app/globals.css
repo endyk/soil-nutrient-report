@@ -5,3 +5,24 @@ body {
   color: #1c1917;
   font-family: ui-sans-serif, system-ui, sans-serif;
 }
+
+/* Just-saved row: lit, then fades back over 1.5s. Skipped under reduced motion. */
+@keyframes row-flash {
+  from { background-color: var(--color-emerald-50); }
+  to { background-color: transparent; }
+}
+.row-flash { animation: row-flash 1500ms ease-out; }
+
+/* Status note: visible for 4s, then fades over the last 200ms (4.2s total). Reduced motion holds, then ends without a fade. */
+@keyframes note-fade {
+  0%, 95.238% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes note-hold {
+  from, to { opacity: 1; }
+}
+.fading-note { animation: note-fade 4200ms ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .row-flash { animation: none; }
+  .fading-note { animation: note-hold 4000ms forwards; }
+}

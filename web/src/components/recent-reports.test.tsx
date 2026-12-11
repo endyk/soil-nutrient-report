@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import { RecentReports } from "./recent-reports";
 
 const reports = [
@@ -10,29 +10,18 @@ const reports = [
 const row = (name: string) => screen.getByText(name).closest("li");
 
 describe("RecentReports highlight", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
-  });
+  afterEach(cleanup);
 
-  it("lights the just-saved row, then lets it fade out over 1.5s", async () => {
+  it("runs the fade animation on the just-saved row only", () => {
     render(<RecentReports reports={reports} activeId="a" highlightId="a" onOpen={() => undefined} />);
 
-    expect(row("North 80")?.className).toContain("bg-emerald-50");
-    expect(row("South 40")?.className).not.toContain("bg-emerald-50");
-
-    await act(() => vi.advanceTimersByTimeAsync(100));
-
-    const faded = row("North 80")?.className ?? "";
-    expect(faded).not.toContain("bg-emerald-50");
-    expect(faded).toContain("duration-[1500ms]");
-    expect(faded).toContain("transition-colors");
+    expect(row("North 80")?.className).toContain("row-flash");
+    expect(row("South 40")?.className).not.toContain("row-flash");
   });
 
   it("highlights nothing when nothing was just saved", () => {
     render(<RecentReports reports={reports} activeId="a" highlightId={null} onOpen={() => undefined} />);
 
-    expect(row("North 80")?.className).not.toContain("bg-emerald-50");
+    expect(row("North 80")?.className).not.toContain("row-flash");
   });
 });
