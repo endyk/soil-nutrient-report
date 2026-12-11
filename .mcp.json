@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "soil-report": {
+      "command": "mcp/.venv/bin/python",
+      "args": ["-m", "soil_report_mcp.server"],
+      "env": { "SOIL_REPORT_API_URL": "http://localhost:8081" }
+    }
+  }
+}
